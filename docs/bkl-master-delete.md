@@ -18,14 +18,23 @@ Buckets über die Storage API. Bei einem Abbruch steht im gleichen Menü
 **Bereinigung offen**. Erst wenn auch die Storage-Prüfung keine Dateien mehr
 findet, meldet die App die Löschung als vollständig. Die Datenbank behält nur
 eine technische Sperre für die alte ID, damit ein alter Browser-Stand den
-gelöschten BKL nicht wiederherstellt.
+gelöschten BKL nicht wiederherstellt. Das bestehende Sicherheitsprotokoll
+enthält genau einen Eintrag zur Datenbanklöschung (Veranstaltungs-ID,
+auslösendes Master-Konto, Aktion und Zeitpunkt). Die Galerie kann zu diesem
+Zeitpunkt noch offen sein. Eine Fortsetzung, auch durch einen anderen Master,
+schreibt keinen weiteren Eintrag. Master können ihn lesen, nicht bearbeiten
+oder löschen. Wird das ausführende Konto später gelöscht, kann der vorhandene
+Kontoverweis gemäß Datenbankschema leer werden.
 
 ## Einbau und Prüfung
 1. Auf einer isolierten Datenbank mit der BKL-Struktur das Skript
    `supabase/setup/bkl-master-delete.sql` und die Branch-App gemeinsam testen.
 2. Mindestens zwei getrennte BKL und ein reguläres Konto anlegen. Den BKL mit
    Zahlung, QR-Scan, Ergebnisliste und Testbild als Master löschen. Die andere
-   Veranstaltung und das Konto müssen unverändert bleiben. PDF- und
+   Veranstaltung, eine nicht verknüpfte gleichnamige Ergebnisliste und das Konto
+   müssen unverändert bleiben. Denselben Test für einen Orga-Test-BKL wiederholen.
+   Das Sicherheitsprotokoll muss in beiden Fällen genau einen Eintrag enthalten.
+   PDF- und
    Streckenkarten-Buckets werden nicht angefasst.
 3. Galerie mit einem echten Dummybild prüfen: Abbruch vor dem Storage-Aufruf,
    Menü neu öffnen, Bereinigung fortsetzen. Direkten Bildlink vor/nach der

@@ -9,6 +9,12 @@ create table bkl_delete_internal.retired (
 );
 alter table bkl_delete_internal.retired enable row level security;
 
+-- Keep the existing Master-only read policy. App roles cannot modify or
+-- truncate the central audit, including through direct table access.
+revoke insert, update, delete, truncate, references, trigger
+  on public.bkl_security_audit from public, anon, authenticated;
+grant select on public.bkl_security_audit to authenticated;
+
 -- A completed deletion retains only the retired ID, so stale clients cannot recreate it.
 create function bkl_delete_internal.prevent_restore() returns trigger
 language plpgsql security definer set search_path = '' as $$
@@ -146,6 +152,12 @@ begin
     delete from public.bkl_event_state where id=p_event_id;
     if not found then raise exception 'Der ausgewählte BKL wurde nicht gelöscht.'; end if;
     delete from public.events where id=p_event_id;
+
+    -- Record who committed the irreversible database deletion, even if file
+    -- cleanup is still pending. A resumed cleanup never enters this block.
+    insert into public.bkl_security_audit(actor_id,action,details)
+      values(auth.uid(),'event_deleted',jsonb_build_object('event_id',p_event_id));
+
   end if;
 
   select coalesce(jsonb_agg(name),'[]'::jsonb) into files from (
