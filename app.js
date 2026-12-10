@@ -1478,7 +1478,7 @@ async function loadSharedEventData(){
     if(!eventData && isOrganizerRole()){
       try{
         const legacy=JSON.parse(localStorage.getItem(EVENT_STORAGE_KEY)||"null");
-        if(legacy && legacy.name && !isOldPrototypeEvent(legacy)){
+        if(legacy && !legacy._dbId && legacy.name && !isOldPrototypeEvent(legacy)){
           eventData=await saveSharedEventData({...defaultEventData,...legacy,_dbId:undefined});
         }
       }catch(_){}
@@ -1673,6 +1673,9 @@ async function openDeleteEventSelection(){
       .select("id,app_data,created_at,updated_at").order("updated_at",{ascending:false});
     if(error) throw error;
     const events=(data||[]).map(dbEventToApp).filter(Boolean);
+    const pending=await window.bklSupabase.rpc("bkl_master_pending_deletions");
+    if(pending.error) throw pending.error;
+    events.push(...(pending.data||[]).map(r=>({_dbId:r.event_id,name:r.label,_deletionPending:true})));
     if(!events.length){
       showModal("Keine Veranstaltung vorhanden","Es gibt aktuell keinen BKL, der gelöscht werden kann.",[{label:"OK"}]);
       return;
@@ -1681,7 +1684,9 @@ async function openDeleteEventSelection(){
     showModal("BKL zum Löschen auswählen","Wähle die Veranstaltung aus, die endgültig gelöscht werden soll.",[
       {label:"ABBRECHEN"},
       {label:"WEITER",action:()=>{
-        const idx=Number($("deleteEventSelect")?.value||0);
+        const value=$("deleteEventSelect")?.value;
+        if(value==null||value==="") return;
+        const idx=Number(value);
         const selected=events[idx];
         if(selected) confirmDeleteSelectedEvent(selected);
       }}
@@ -1694,11 +1699,17 @@ async function openDeleteEventSelection(){
       const select=document.createElement("select");
       select.id="deleteEventSelect";
       select.className="modal-select";
+      const placeholder=document.createElement("option");
+      placeholder.value="";
+      placeholder.textContent="Bitte einen BKL auswählen";
+      placeholder.disabled=true;
+      placeholder.selected=true;
+      select.appendChild(placeholder);
       events.forEach((e,i)=>{
         const opt=document.createElement("option");
         const date=e.date ? new Date(e.date+"T12:00:00").toLocaleDateString("de-DE") : "ohne Datum";
         opt.value=String(i);
-        opt.textContent=`${e.type==="test"?"🧪 TEST":"REGULÄR"} · ${e.name||"Unbenannt"} · ${date} · ${statusLabel(e.status)}`;
+        opt.textContent=e._deletionPending ? `BEREINIGUNG OFFEN · ${e.name||"BKL"}` : `${e.type==="test"?"🧪 TEST":"REGULÄR"} · ${e.name||"Unbenannt"} · ${date} · ${statusLabel(e.status)}`;
         select.appendChild(opt);
       });
       wrap.appendChild(select);
@@ -1714,31 +1725,65 @@ async function openDeleteEventSelection(){
   }
 }
 function confirmDeleteSelectedEvent(selected){
+  if(selected._deletionPending){
+    showModal("Galerie-Bereinigung fortsetzen?",`„${selected.name||"BKL"}“ wurde bereits aus der Veranstaltungsdatenbank entfernt. Es fehlen noch die zugehörigen Galeriedateien.`,[
+      {label:"ABBRECHEN"},{label:"BEREINIGUNG FORTSETZEN",action:()=>deleteSelectedEvent(selected)}
+    ]);
+    return;
+  }
   const date=selected.date ? new Date(selected.date+"T12:00:00").toLocaleDateString("de-DE") : "ohne Datum";
   const type=selected.type==="test" ? "Testveranstaltung" : "Regulärer BKL";
   showModal("BKL endgültig löschen?",
-    `${selected.name||"Unbenannt"}\n${type} · ${date}\nStatus: ${statusLabel(selected.status)}\n\nDieser BKL wird endgültig gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.`,
+    `${selected.name||"Unbenannt"}\n${type} · ${date}\nStatus: ${statusLabel(selected.status)}\n\nTeams, Buchungen, diesem BKL zugeordnete Ergebnisse und Galeriedateien werden gelöscht. Andere BKL, Nutzerkonten und gemeinsam genutzte Dateien bleiben erhalten. Nicht rückgängig zu machen.`,
     [
       {label:"ABBRECHEN"},
       {label:"ENDGÜLTIG LÖSCHEN",action:()=>deleteSelectedEvent(selected)}
     ]);
 }
+let bklEventDeletionInProgress=false;
 async function deleteSelectedEvent(selected){
+  if(bklEventDeletionInProgress) return;
+  if(!demoLoggedIn||demoRole!=="master"||!selected?._dbId) return;
+  bklEventDeletionInProgress=true;
+  const eventId=selected._dbId;
+  let databaseDeleted=false;
   try{
-    const {error}=await window.bklSupabase.from("bkl_event_state").delete().eq("id",selected._dbId);
-    if(error) throw error;
-    if(eventData?._dbId===selected._dbId){
-      eventData=null;
-      localStorage.removeItem(EVENT_STORAGE_KEY);
+    showModal("BKL wird gelöscht","Bitte warte, bis die Datenbank und die Galerie geprüft sind.");
+    let previousBatch=null;
+    for(;;){
+      const {data,error}=await window.bklSupabase.rpc("bkl_master_delete_event",{p_event_id:eventId});
+      if(error) throw error;
+      if(typeof data?.done!=="boolean" || !Array.isArray(data.paths) || data.done!==(data.paths.length===0))
+        throw new Error("Supabase hat den Löschstatus nicht bestätigt.");
+      if(!databaseDeleted){
+        databaseDeleted=true;
+        if(localStorage.getItem(ADMIN_SELECTED_EVENT_KEY)===eventId)
+          localStorage.removeItem(ADMIN_SELECTED_EVENT_KEY);
+        let cached=null;
+        try{cached=JSON.parse(localStorage.getItem(EVENT_STORAGE_KEY)||"null");}catch(_){}
+        if(eventData?._dbId===eventId) eventData=null;
+        if(cached?._dbId===eventId) localStorage.removeItem(EVENT_STORAGE_KEY);
+        await loadSharedEventData();
+        fillEventForm();
+        syncEventOverview();
+        renderPublicEventUI();
+      }
+      if(data.done) break;
+      if(data.paths.length>100 || data.paths.some(p=>typeof p!=="string"||!p.startsWith(eventId+"/")))
+        throw new Error("Eine Galeriedatei ist nicht eindeutig diesem BKL zugeordnet.");
+      const batch=JSON.stringify(data.paths);
+      if(batch===previousBatch) throw new Error("Der Dateispeicher hat die Bereinigung nicht bestätigt.");
+      previousBatch=batch;
+      const removal=await window.bklSupabase.storage.from("bkl-gallery").remove(data.paths);
+      if(removal.error) throw removal.error;
     }
-    await loadSharedEventData();
-    fillEventForm();
-    syncEventOverview();
-    renderPublicEventUI();
-    showModal("BKL gelöscht",`„${selected.name||"Unbenannt"}“ wurde aus der Veranstaltungsdatenbank gelöscht.`,[{label:"OK"}]);
+    showModal("BKL vollständig gelöscht",`„${selected.name||"Unbenannt"}“ und seine zugeordneten Daten und Galeriedateien wurden entfernt.`,[{label:"OK"}]);
   }catch(e){
-    showModal("Löschen nicht möglich","Supabase hat das Löschen abgelehnt: "+e.message,[{label:"OK"}]);
-  }
+    showModal(databaseDeleted?"Galerie-Bereinigung offen":"Löschung nicht bestätigt",
+      databaseDeleted
+        ? "Die Veranstaltungsdaten sind gelöscht. Wähle im Löschmenü „Bereinigung offen“, um die Galerie fertig zu bereinigen. "+e.message
+        : "Öffne das Löschmenü erneut, um den Stand zu prüfen. "+e.message,[{label:"OK"}]);
+  }finally{bklEventDeletionInProgress=false;}
 }
 $("deleteEventBtn")?.addEventListener("click",openDeleteEventSelection);
 loadEventData();
