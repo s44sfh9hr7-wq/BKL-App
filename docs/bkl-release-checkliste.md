@@ -19,3 +19,22 @@ allein zählen nicht als Abnahme.
 Regression: bestehende Oberfläche und Bedienung erhalten, reale Veranstaltungen
 und Konten nicht für destruktive Tests verwenden, Test- und Produktivprojekt nie
 verwechseln, SMTP-Zugangsdaten weder in Git noch in Protokolle schreiben.
+
+### Manueller Zieleinlauf bei Netzausfall
+
+Vor dem Frontend-Deploy die separat geprüfte SQL-Funktion aus
+`supabase/setup/bkl-manual-finish.sql` installieren. Die aktive Rennverwaltung
+speichert entweder die auf Papier notierte Polcher Ortszeit oder, wenn ohne Uhrzeit
+abgeschickt, die aktuelle Serverzeit. Ein Pflichtgrund und die ausführende
+Orga-Person werden protokolliert. Der Eintrag ersetzt weder einen QR-Einlauf noch
+die danach vorgesehene Orga-Prüfung. Bei Abnahme mit zwei isolierten Teamdaten
+je einen Papiernachtrag und einen bereits per QR erfassten Zieleinlauf prüfen.
+
+### Weitere konkrete Abnahmefälle
+
+- Bereits bezahltes Team: Nur dem bestätigten Ersatzmitglied nach persönlicher
+  Alters-/Einwilligungsprüfung eine neue Teilnahmebestätigung zustellen. Keine
+  zweite Zahlung und keine erneute Rundmail. Ausscheidende Person in der App informieren.
+- Teilnahmeformular: Version der tatsächlich angezeigten Regeln/Bedingungen beim
+  Einreichen prüfen und speichern. Veraltetes Formular nach Dokumenttausch nicht
+  stillschweigend mit der neuen Version verbuchen. Foto-Freigabe bleibt freiwillig.
