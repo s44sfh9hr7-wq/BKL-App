@@ -2286,19 +2286,41 @@ async function bklTeamRpc(action,extra={}){
  if(error)throw error;
  return data;
 }
+const bklTeamStatusLabels=Object.freeze({
+  forming:"In Gründung",submitted:"Eingereicht",payment_open:"Zahlung offen",
+  payment_confirmed:"Zahlung verbucht",participation_confirmed:"Teilnahme bestätigt",
+  review_required:"Orga-Prüfung erforderlich",withdrawn:"Zurückgezogen"
+});
+const bklTeamMemberLabels=Object.freeze({active:"Mitglied",invited:"Einladung offen",requested:"Beitrittsanfrage offen"});
+function bklTeamRosterHtml(members){
+  if(!Array.isArray(members))return "";
+  if(!members.length)return '<p>Die Mitgliederliste ist erst nach dem Beitritt sichtbar.</p>';
+  return `<h3>Teammitglieder</h3><ul>${members.map(m=>{
+    const notes=[m.self?"Du":null,m.captain?"Kapitän":null,m.status!=="active"?bklTeamMemberLabels[m.status]:null,
+      m.ready===true?"Bestätigungen vollständig":m.ready===false?"Bestätigungen ausstehend":null].filter(Boolean).join(" · ");
+    return `<li><strong>${escapeHtml(m.alias||"Mitglied")}</strong>${notes?" · "+escapeHtml(notes):""}</li>`;
+  }).join("")}</ul>`;
+}
+async function loadBklOwnTeam(){
+  const ev=bklRegistrationEvent();
+  const result=await window.bklSupabase.rpc("bkl_my_team_overview",{p_event_id:ev._dbId});
+  if(!result.error)return result.data;
+  if(result.error.code==="PGRST202"||result.error.code==="42883")return bklTeamRpc("my_team");
+  throw result.error;
+}
 async function refreshRealTeam(){
  if(!demoLoggedIn||isOrganizerRole())return;
  try{
-  const data=await bklTeamRpc("my_team");
+  const data=await loadBklOwnTeam();
   bklTeamCurrent=data.team||null;
   demoHasTeam=!!bklTeamCurrent;
   renderTeamState();
   const box=$("teamDemoState");
   if(box&&bklTeamCurrent){
     const t=bklTeamCurrent;
-    box.innerHTML=`<h2>${escapeHtml(t.name)}</h2><p>Teamstatus: <strong>${escapeHtml(t.status)}</strong></p><p>Deine Mitgliedschaft: ${escapeHtml(t.membership_status)}</p><p>Team-ID für Einladungen: <code>${escapeHtml(t.id)}</code></p>${t.captain_id===currentAuthUser.id&&t.status==='forming'?'<button class="btn btn-orange full-btn" id="bklSubmitTeam">TEAM ZUR PRÜFUNG EINREICHEN</button><button class="btn btn-outline full-btn" id="bklInviteMember">MITGLIED EINLADEN</button><button class="btn btn-outline full-btn" id="bklApproveRequest">BEITRITTSANFRAGE BESTÄTIGEN</button>':''}<button class="btn btn-outline full-btn" data-page="participant-registration">PERSÖNLICHE ANMELDUNG</button>`;
-    $("bklInviteMember")?.addEventListener('click',async()=>{const alias=prompt('Alias des registrierten Nutzers:');if(!alias)return;try{const r=await bklTeamRpc('invite',{p_team_id:t.id,p_team_name:alias});showModal('Einladung',r.message,[{label:'OK'}]);}catch(e){showModal('Einladung fehlgeschlagen',e.message,[{label:'OK'}]);}});
-    $("bklApproveRequest")?.addEventListener('click',async()=>{const alias=prompt('Alias des anfragenden Nutzers:');if(!alias)return;try{const r=await bklTeamRpc('approve_request',{p_team_id:t.id,p_team_name:alias});showModal('Beitrittsanfrage',r.message,[{label:'OK'}]);}catch(e){showModal('Bestätigung fehlgeschlagen',e.message,[{label:'OK'}]);}});
+    box.innerHTML=`<h2>${escapeHtml(t.name)}</h2><p>Teamstatus: <strong>${escapeHtml(bklTeamStatusLabels[t.status]||"Unbekannter Status")}</strong></p><p>Deine Mitgliedschaft: ${escapeHtml(bklTeamMemberLabels[t.membership_status]||"Unbekannt")}</p>${bklTeamRosterHtml(t.members)}<p>Team-ID für Einladungen: <code>${escapeHtml(t.id)}</code></p>${t.captain_id===currentAuthUser.id&&t.status==='forming'?'<button class="btn btn-orange full-btn" id="bklSubmitTeam">TEAM ZUR PRÜFUNG EINREICHEN</button><button class="btn btn-outline full-btn" id="bklInviteMember">MITGLIED EINLADEN</button><button class="btn btn-outline full-btn" id="bklApproveRequest">BEITRITTSANFRAGE BESTÄTIGEN</button>':''}<button class="btn btn-outline full-btn" data-page="participant-registration">PERSÖNLICHE ANMELDUNG</button>`;
+    $("bklInviteMember")?.addEventListener('click',async()=>{const alias=prompt('Alias des registrierten Nutzers:');if(!alias)return;try{const r=await bklTeamRpc('invite',{p_team_id:t.id,p_team_name:alias});showModal('Einladung',r.message,[{label:'OK'}]);refreshRealTeam();}catch(e){showModal('Einladung fehlgeschlagen',e.message,[{label:'OK'}]);}});
+    $("bklApproveRequest")?.addEventListener('click',async()=>{const alias=prompt('Alias des anfragenden Nutzers:');if(!alias)return;try{const r=await bklTeamRpc('approve_request',{p_team_id:t.id,p_team_name:alias});showModal('Beitrittsanfrage',r.message,[{label:'OK'}]);refreshRealTeam();}catch(e){showModal('Bestätigung fehlgeschlagen',e.message,[{label:'OK'}]);}});
     $("bklSubmitTeam")?.addEventListener("click",async()=>{try{const r=await bklTeamRpc("submit",{p_team_id:t.id});showModal("Team eingereicht",r.message,[{label:"OK"}]);refreshRealTeam();}catch(e){showModal("Einreichen nicht möglich",e.message,[{label:"OK"}]);}});
   }
  }catch(e){console.error("Teamstatus:",e);const box=$("teamEmptyState");if(box)box.querySelector('p').textContent="Teamstatus derzeit nicht abrufbar: "+e.message;}
