@@ -1568,6 +1568,7 @@ function fillEventForm(){
   if($("evPayCash")) $("evPayCash").checked=!!d.payCash;
   if($("evPayPaypal")) $("evPayPaypal").checked=!!d.payPaypal;
   if($("eventStatusDisplay")) $("eventStatusDisplay").textContent=statusLabel(d.status||"draft");
+  syncManualRegistrationControl();
   if($("evHistorical"))$("evHistorical").checked=!!d.historicalEntry||d.status==="completed";
   updatePaymentReference();
   $("eventUnsavedBadge")?.classList.add("hidden");
@@ -1624,6 +1625,56 @@ function openEventAdmin(){
   if($("deleteEventBtn")) $("deleteEventBtn").disabled=!master;
   jumpToPanel($("eventAdminPanel"));
 }
+function syncManualRegistrationControl(){
+  const btn=$("manualRegistrationBtn");
+  if(!btn)return;
+  const ev=eventData;
+  const visible=demoRole==="master" && !!ev?._dbId && ev.type==="regular" &&
+    ["published","registration-open","registration-closed"].includes(ev.status);
+  btn.classList.toggle("hidden",!visible);
+  btn.textContent=ev?.status==="registration-closed"?"AUTOMATISCHE ANMELDUNG WIEDER AKTIVIEREN":"ANMELDUNG MANUELL SPERREN";
+}
+$("manualRegistrationBtn")?.addEventListener("click",()=>{
+  const selected=eventData, id=selected?._dbId;
+  if(demoRole!=="master"||!id||selected.type!=="regular"||!window.bklSupabase)return;
+  if(!["published","registration-open","registration-closed"].includes(selected.status))return;
+  if($("eventUnsavedBadge")&&!$("eventUnsavedBadge").classList.contains("hidden")){
+    showModal("Änderungen noch offen","Bitte speichere oder verwirf zuerst die Änderungen an der Veranstaltung.",[{label:"OK"}]);
+    return;
+  }
+  const close=selected.status!=="registration-closed";
+  const name=selected.name||"dieser BKL";
+  showModal(close?"Anmeldung sperren?":"Automatische Anmeldung wieder aktivieren?",
+    close?`Für „${name}“ sind keine neuen Anmeldungen mehr möglich. Bestehende Anmeldungen bleiben erhalten.`:
+      `Für „${name}“ gelten wieder die eingestellten Anmeldezeiten und das Teamlimit. Außerhalb dieser Grenzen bleibt die Anmeldung geschlossen.`,
+    [{label:"ABBRECHEN"},{label:close?"ANMELDUNG SPERREN":"AUTOMATIK AKTIVIEREN",action:async()=>{
+      const btn=$("manualRegistrationBtn");
+      if(btn.disabled||eventData?._dbId!==id||demoRole!=="master")return;
+      btn.disabled=true;
+      modal.close();
+      let saved=false;
+      try{
+        const {data,error}=await window.bklSupabase.rpc("bkl_master_set_registration_closed",{p_event_id:id,p_closed:close});
+        if(error)throw error;
+        if(!["published","registration-open","registration-closed"].includes(data))throw new Error("Status nicht bestätigt");
+        saved=true;
+        const cache=Array.isArray(window.BKL_EVENT_CACHE)?window.BKL_EVENT_CACHE:[];
+        window.BKL_EVENT_CACHE=cache.map(ev=>ev._dbId===id?{...ev,status:data}:ev);
+        if(eventData?._dbId===id){
+          eventData={...eventData,status:data};
+          try{localStorage.setItem(EVENT_STORAGE_KEY,JSON.stringify(eventData));}catch(_){}
+          if($("eventStatusDisplay"))$("eventStatusDisplay").textContent=statusLabel(data);
+        }
+        syncManualRegistrationControl();
+        syncEventOverview();
+        showModal(close?"Anmeldung gesperrt":"Automatische Anmeldung wieder aktiv",
+          close?"Bereits angemeldete Teams bleiben unverändert.":"Anmeldezeiten und Teamlimit bestimmen wieder, ob die Anmeldung offen ist.",[{label:"OK"}]);
+        void loadAdminEventManager().catch(e=>console.warn("Veranstaltungsliste konnte nicht aktualisiert werden",e));
+      }catch(e){showModal(saved?"Status gespeichert":"Status nicht geändert",
+        saved?"Die Anzeige konnte nicht aktualisiert werden. Bitte lade die Seite neu.":e.message,[{label:"OK"}]);}
+      finally{btn.disabled=false;}
+    }}]);
+});
 document.querySelectorAll("#eventAdminPanel input,#eventAdminPanel select,#eventAdminPanel textarea").forEach(el=>el.addEventListener("input",markEventDirty));
 $("eventResetBtn")?.addEventListener("click",()=>fillEventForm());
 $("eventSaveBtn")?.addEventListener("click",async()=>{
