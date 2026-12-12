@@ -275,12 +275,13 @@ document.addEventListener("click",(e)=>{
     if(!demoLoggedIn){ showPage("account"); return; }
     if(!demoParticipantEligible){
       showModal("Teilnehmeranmeldung gesperrt",
-        "Das aktuell eingestellte Mindestalter für BKL 2027 wird am Veranstaltungstag nicht erreicht.",
+        "Das aktuell eingestellte Mindestalter wird am Veranstaltungstag nicht erreicht.",
         [{label:"OK"}]);
       return;
     }
     showPage("participant-registration");
     fillParticipantProfile();
+    loadBklRegistrationDocuments();
     return;
   }
 
@@ -2330,15 +2331,55 @@ function fillParticipantProfile(){
  const values=[`${p.first_name||''} ${p.last_name||''}`.trim(),p.alias||'',p.date_of_birth||'',currentAuthUser?.email||''];
  document.querySelectorAll('#participantRegistrationPage .readonly-data strong').forEach((el,i)=>el.textContent=values[i]||'Nicht hinterlegt');
 }
+let bklRegistrationDocuments=null,bklRegistrationDocumentsLoad=0;
+async function loadBklRegistrationDocuments(){
+ const load=++bklRegistrationDocumentsLoad,status=$("bklRegistrationDocumentsStatus"),submit=$("bklRegistrationSubmit");
+ const terms=$("bklRegistrationTerms"),rules=$("bklRegistrationRules"),list=$("bklRegistrationRuleList");
+ bklRegistrationDocuments=null;
+ submit.disabled=true;
+ terms.classList.add("hidden");terms.removeAttribute("href");
+ rules.classList.add("hidden");rules.open=false;list.replaceChildren();
+ document.querySelectorAll('#participantRegistrationPage input[type="checkbox"]').forEach(c=>c.checked=false);
+ status.textContent="Die Dokumente werden geladen.";
+ try{
+  const ev=bklRegistrationEvent();
+  $("bklRegistrationHeading").textContent=ev.name||"BIERKISTENLAUF POLCH";
+  const {data,error}=await window.bklSupabase.rpc('bkl_registration_documents',{p_event_id:ev._dbId});
+  if(load!==bklRegistrationDocumentsLoad)return;
+  if(error)throw error;
+  if(!data?.terms_path||!data?.rules_revision||!Array.isArray(data.rules)||!data.rules.length)
+    throw Error("Teilnahmebedingungen oder Regelwerk sind noch nicht veröffentlicht.");
+  terms.href=bklLegalUrl({storage_path:data.terms_path});
+  terms.textContent="Teilnahmebedingungen (PDF · Version "+data.terms_version+")";
+  terms.classList.remove("hidden");
+  for(const entry of data.rules){const li=document.createElement("li");li.textContent=entry;list.append(li);}
+  rules.querySelector("summary").textContent="Regelwerk anzeigen"+(data.rules_version?" · Version "+data.rules_version:"");
+  rules.classList.remove("hidden");
+  bklRegistrationDocuments={eventId:ev._dbId,termsPath:data.terms_path,termsVersion:data.terms_version,rulesRevision:data.rules_revision};
+  status.textContent="Bitte lies beide Dokumente vor der Bestätigung.";
+  submit.disabled=false;
+ }catch(e){if(load===bklRegistrationDocumentsLoad)status.textContent=e.message;}
+}
 async function submitParticipantRegistration(){
  const check=[...document.querySelectorAll('#participantRegistrationPage input[type="checkbox"]')];
  if(check.length<5||check.slice(0,4).some(c=>!c.checked)){showModal("Bestätigungen fehlen","Bitte alle vier Pflichtbestätigungen auswählen.",[{label:"OK"}]);return;}
+ const doc=bklRegistrationDocuments,submit=$("bklRegistrationSubmit");
+ if(!doc||submit.disabled)return;
+ submit.disabled=true;
  try{
   const ev=bklRegistrationEvent();
-  const {data,error}=await window.bklSupabase.rpc('bkl_participant_register',{p_event_id:ev._dbId,p_terms:true,p_rules:true,p_risks:true,p_accuracy:true,p_photo:check[4].checked});
+  if(doc.eventId!==ev._dbId)throw Error('BKL_REGISTRATION_DOCUMENTS_CHANGED');
+  const {error}=await window.bklSupabase.rpc('bkl_participant_register_versioned',{
+   p_event_id:doc.eventId,p_terms_path:doc.termsPath,p_terms_version:doc.termsVersion,p_rules_revision:doc.rulesRevision,
+   p_terms:true,p_rules:true,p_risks:true,p_accuracy:true,p_photo:check[4].checked});
   if(error)throw error;
-  showModal("Anmeldung gespeichert","Deine persönlichen Bestätigungen wurden gespeichert. Du benötigst zusätzlich ein Team und die administrative Freigabe.",[{label:"ZU MEINEM TEAM",action:()=>{modal.close();showPage('team');refreshRealTeam();}},{label:"OK"}]);
- }catch(e){showModal("Anmeldung nicht gespeichert",e.message,[{label:"OK"}]);}
+  showModal("Anmeldung gespeichert","Deine persönlichen Bestätigungen wurden gespeichert. Zur Teilnahme musst du einem Team angehören. Mit vollständig verbuchtem Startgeld ist die Teilnahme des Teams bestätigt.",[{label:"ZU MEINEM TEAM",action:()=>{modal.close();showPage('team');refreshRealTeam();}},{label:"OK"}]);
+ }catch(e){
+  if(e.message==='BKL_REGISTRATION_DOCUMENTS_CHANGED'){
+    loadBklRegistrationDocuments();
+    showModal("Dokumente geändert","Die Bedingungen oder Regeln wurden aktualisiert. Bitte lies und bestätige die aktuelle Fassung.",[{label:"OK"}]);
+  }else showModal("Anmeldung nicht gespeichert",e.message,[{label:"OK"}]);
+ }finally{if(bklRegistrationDocuments===doc)submit.disabled=false;}
 }
 async function bklCreateTeam(){
  const name=prompt("Wie soll dein Team heißen? (3–80 Zeichen)");if(name===null)return;

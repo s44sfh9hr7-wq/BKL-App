@@ -334,7 +334,7 @@
 
   <main id="participantRegistrationPage" class="page">
     <section class="account-page-head">
-      <span class="eyebrow">BKL 2027</span>
+      <span class="eyebrow" id="bklRegistrationHeading">BIERKISTENLAUF POLCH</span>
       <h1>TEILNEHMERANMELDUNG</h1>
       <p>Persönliche Angaben und erforderliche Bestätigungen für deine aktive Teilnahme.</p>
     </section>
@@ -348,14 +348,17 @@
         </div>
         <label class="field-label">MOBILNUMMER (OPTIONAL)</label><input class="text-field" type="tel" placeholder="+49 ...">
         <h3 class="form-section-title">ERFORDERLICHE BESTÄTIGUNGEN</h3>
+        <p id="bklRegistrationDocumentsStatus" role="status">Die Dokumente werden geladen.</p>
+        <p><a id="bklRegistrationTerms" class="hidden" target="_blank" rel="noopener noreferrer">Teilnahmebedingungen (PDF)</a></p>
+        <details id="bklRegistrationRules" class="hidden"><summary>Regelwerk anzeigen</summary><ol id="bklRegistrationRuleList"></ol></details>
         <label class="check-row"><input type="checkbox"><span>Ich bestätige die Teilnahmebedingungen.</span></label>
-        <label class="check-row"><input type="checkbox"><span>Ich bestätige das Regelwerk des BKL 2027.</span></label>
+        <label class="check-row"><input type="checkbox"><span>Ich bestätige das hier angezeigte Regelwerk.</span></label>
         <label class="check-row"><input type="checkbox"><span>Ich bestätige die vorgesehene Haftungs-/Risikoerklärung.</span></label>
         <label class="check-row"><input type="checkbox"><span>Ich bestätige die Richtigkeit meiner Angaben.</span></label>
         <h3 class="form-section-title">FOTO & VIDEO – FREIWILLIG</h3>
         <label class="check-row optional-consent"><input type="checkbox"><span>Ich bin mit der Veröffentlichung von Foto- und Videoaufnahmen einverstanden, auf denen ich erkennbar im Mittelpunkt stehe.</span></label>
         <div class="photo-note"><b>HINWEIS</b><p>Bei Übersichts-, Stimmungs- oder Veranstaltungsaufnahmen mit zahlreichen Personen kann nicht in jedem Fall gewährleistet werden, dass einzelne Personen ohne individuelle Foto-/Videoeinwilligung nicht mit abgebildet werden. Die endgültige rechtliche Formulierung wird vor Produktivbetrieb geprüft.</p></div>
-        <button class="btn btn-orange full-btn" data-page="participant-submit">TEILNEHMERANMELDUNG ABSCHLIESSEN</button>
+        <button id="bklRegistrationSubmit" class="btn btn-orange full-btn" data-page="participant-submit" disabled>TEILNEHMERANMELDUNG ABSCHLIESSEN</button>
       </div>
     </section>
   </main>
