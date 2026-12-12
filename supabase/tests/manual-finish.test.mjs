@@ -89,7 +89,7 @@ const mockDocument={readyState:'complete',
   createElement:()=>render};
 const mockWindow={bklSupabase:{rpc:async(name,args)=>{
   calls.push({name,args});
-  if(name==='bkl_race_admin_state')return {data:{teams:[{id:id(30),name:'Probe',
+  if(name==='bkl_race_admin_state')return {data:{teams:[{id:id(30),name:'Probe',start_eligible:true,
     started_at:'2025-05-24T13:15:00Z',
     finished_at:calls.length===1?null:'2025-05-24T14:01:07Z'}]}};
   return {data:{ok:true}};
