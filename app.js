@@ -2005,6 +2005,30 @@ function upd(){const l=$("moderationList"),c=$("pendingCount");if(l&&c)c.textCon
 document.querySelectorAll(".approve-photo,.reject-photo").forEach(b=>b.addEventListener("click",()=>{const c=b.closest(".moderation-card");c.classList.add("done");c.querySelector(".moderation-actions").innerHTML=b.classList.contains("approve-photo")?"<strong style='color:#76d680'>FREIGEGEBEN ✓</strong>":"<strong style='color:#c47474'>ABGELEHNT</strong>";upd()}));upd();
 
 
+// All public entry points follow the same server-calculated registration state.
+async function updatePublicRegistration(ev=publicEvent()){
+  const seq=(updatePublicRegistration.seq||0)+1;
+  updatePublicRegistration.seq=seq;
+  const apply=open=>{
+    $("detailEventActions")?.classList.toggle("hidden",!open);
+    document.querySelector('#homeEventActions [data-page="signup"]')?.classList.toggle("hidden",!open);
+  };
+  if(!ev?._dbId||ev.type==="test"||!["published","registration-open","registration-closed"].includes(ev.status)||!window.bklSupabase){
+    apply(false);return;
+  }
+  if(updatePublicRegistration.event!==ev._dbId)apply(false);
+  updatePublicRegistration.event=ev._dbId;
+  try{
+    const {data,error}=await window.bklSupabase.rpc("bkl_registration_status",{p_event_id:ev._dbId});
+    if(seq!==updatePublicRegistration.seq||publicEvent()?._dbId!==ev._dbId)return;
+    if(error){apply(false);return;}
+    apply(data==="registration-open");
+    if(["published","registration-open","registration-closed"].includes(data)){
+      if($("nextEventStatus"))$("nextEventStatus").textContent=statusLabel(data);
+      if($("detailEventStatus"))$("detailEventStatus").textContent=statusLabel(data);
+    }
+  }catch(_){if(seq===updatePublicRegistration.seq)apply(false);}
+}
 function renderPublicEventUI(){
   const ev=publicEvent();
   const has=!!ev;
@@ -2035,7 +2059,7 @@ function renderPublicEventUI(){
     if($("detailFactLocation")) $("detailFactLocation").textContent=ev.location||"––";
     if($("detailFactDistance")) $("detailFactDistance").textContent=ev.distance ? `ca. ${ev.distance} km` : "––";
     if($("detailFactFee")) $("detailFactFee").textContent=`${Number(ev.fee||0).toLocaleString("de-DE")} € / ${ev.feeMode==="team"?"Team":"Person"}`;
-    const formatRegistrationDate=v=>{if(!v)return "";const d=new Date(v);return Number.isNaN(d.getTime())?String(v):d.toLocaleString("de-DE",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"})+" Uhr";};
+    const formatRegistrationDate=v=>{const m=String(v||"").match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/);return m?`${m[3]}.${m[2]}.${m[1]}, ${m[4]} Uhr`:"";};
     const regText=ev.regOpen&&ev.regClose?`${formatRegistrationDate(ev.regOpen)} – ${formatRegistrationDate(ev.regClose)}`:ev.regOpen?`Ab ${formatRegistrationDate(ev.regOpen)}`:ev.regClose?`Bis ${formatRegistrationDate(ev.regClose)}`:"Termin folgt";
     if($("detailFactRegistration")) $("detailFactRegistration").textContent=regText;
     if($("detailFactTeamLimit")) $("detailFactTeamLimit").textContent=Number(ev.teamLimit)>0?`max. ${Number(ev.teamLimit)} Teams`:"noch festzulegen";
@@ -2082,7 +2106,7 @@ function renderPublicEventUI(){
     if($("routeAccessHint")) $("routeAccessHint").textContent=liveAllowed
       ? "Der BKL läuft. Für dein angemeldetes Konto ist zusätzlich die Live-Karte verfügbar."
       : "Öffentliche Streckenübersicht. Live-Daten und Checkpoints sind nur für angemeldete Nutzer während des laufenden BKL sichtbar.";
-    $("detailEventActions")?.classList.toggle("hidden",ev.status!=="registration-open" || ev.type==="test");
+
   }else{
     if($("detailEventDescription")) $("detailEventDescription").textContent="";
     if($("detailSponsorsHeading")) $("detailSponsorsHeading").textContent="SPONSOREN";
@@ -2092,9 +2116,11 @@ function renderPublicEventUI(){
     ["detailFactDate","detailFactStart","detailFactLocation","detailFactDistance","detailFactFee","detailLocationHeading","detailDistanceHeading"].forEach(id=>{if($(id)) $(id).textContent="––";});
     $("detailEventActions")?.classList.add("hidden");
   }
+  updatePublicRegistration(ev);
   updateCountdown();
 }
-
+setInterval(()=>{if(!document.hidden)updatePublicRegistration();},15000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)updatePublicRegistration();});
 
 // V0.9.9.7 – Kamera-Scanner; die Wertung erfolgt ausschließlich über Supabase.
 let bklScannerInstance=null;
