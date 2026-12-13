@@ -16,16 +16,31 @@ async function load(){const ev=id(),host=el('race987');if(!ev||!host||!sb())retu
 const revision=++loadRevision;
 const d=await rpc('bkl_race_admin_state',{p_event_id:ev}),teams=d.teams||[],groups=d.groups||[];
 if(revision!==loadRevision||ev!==id())return;
+const blocked=!!d.start_block_reason;
+const firstStartAt=d.start_available_at?new Date(d.start_available_at).toLocaleString('de-DE',{timeZone:'Europe/Berlin'}):'';
 const reviewable=new Map(teams.filter(t=>d.race_running&&t.start_eligible&&t.finished_at&&!t.confirmed_at&&['qr','manual'].includes(t.finish_source)).map(t=>[String(t.id),t]));
 
 host.innerHTML=`<h3>RENNVERWALTUNG · V0.9.8.8</h3><p class="payment-meta">Anzeige in Polcher Ortszeit. Vorhandene Rennzeiten bleiben erhalten.</p>
 ${d.link_status==='ambiguous'?'<p class="payment-meta">Die Team-Zuordnung ist nicht eindeutig. Bitte identische Veranstaltungstitel und Daten prüfen.</p>':d.link_status==='missing'?'<p class="payment-meta">Für diese Veranstaltung existiert noch kein passender Team-Datensatz. Sobald dieser mit demselben Namen und Datum angelegt ist, werden Teams automatisch angezeigt.</p>':''}
 <label>Startverfahren <select id="r987mode"><option value="mass" ${d.mode==='mass'?'selected':''}>Massenstart</option><option value="group" ${d.mode==='group'?'selected':''}>Gruppenstart</option><option value="individual" ${d.mode==='individual'?'selected':''}>Einzelstart</option></select></label>
 <button class="mini-action" id="r987reload">AKTUALISIEREN</button>
-${d.mode==='group'?`<div class="race-actions"><button class="mini-action" id="r987add">+ GRUPPE</button><button class="mini-action" id="r987distribute">GLEICHMÄSSIG VERTEILEN</button></div>${groups.map(g=>`<div class="finish-card"><strong>${esc(g.name)}</strong><button class="mini-action" data-startgroup="${g.id}" ${g.started_at?'disabled':''}>${g.started_at?'GESTARTET':'GRUPPE STARTEN'}</button></div>`).join('')}`:''}
-${d.mode==='mass'?`<button class="btn btn-orange" id="r987mass" ${!teams.some(canStart)?'disabled':''}>ALLE STARTEN</button>`:''}
-<h3>TEAMS (${teams.length})</h3>${teams.map(t=>`<div class="finish-card"><div><b>${esc(t.name)}</b><small>${t.started_at?'Start '+berlinTime(t.started_at):t.start_eligible?'Nicht gestartet':'Teilnahme noch nicht bestätigt'} · ${t.finished_at?'Ziel '+berlinTime(t.finished_at):'Nicht im Ziel'} <strong data-start="${t.started_at||''}" data-end="${t.finished_at||''}"></strong></small></div><div>${d.mode==='group'&&canStart(t)?`<select data-teamgroup="${t.id}"><option value="">Gruppe wählen</option>${groups.map(g=>`<option value="${g.id}" ${t.group_id===g.id?'selected':''}>${esc(g.name)}</option>`).join('')}</select>`:''}${d.mode==='individual'&&canStart(t)?`<button class="mini-action" data-startteam="${t.id}">STARTEN</button>`:''}${t.start_eligible&&t.started_at&&!t.finished_at?`<details><summary>Zielzeit manuell erfassen</summary><form data-finishteam="${t.id}"><label>Gemessene Zielzeit (Polcher Ortszeit) <input name="finish" type="datetime-local" step="1"></label><small>Leer lassen, um die aktuelle Serverzeit zu verwenden.</small><label>Grund <textarea name="reason" required maxlength="500" rows="2"></textarea></label><button class="mini-action" type="submit">ZIELZEIT SPEICHERN</button></form></details>`:''}${t.finished_at&&['qr','manual'].includes(t.finish_source)?review(t):''}${t.confirmed_at?'<small>Zieleinlauf bestätigt</small>':''}${reviewable.has(String(t.id))?`<button class="mini-action" data-reviewteam="${esc(t.id)}">ZIELEINLAUF BESTÄTIGEN</button>`:''}</div></div>`).join('')||'<p>Keine Teams in der zugeordneten Datenbank-Veranstaltung.</p>'}`;
-const action=async(a,p={},question)=>{if(question&&!confirm(question))return;try{await rpc('bkl_race_manage',{p_event_id:ev,p_action:a,...p});await load();}catch(e){msg(e);}};
+${blocked?`<p class="payment-meta">${esc(d.start_block_reason)}${firstStartAt?` Freigabezeit: ${esc(firstStartAt)} (Polcher Ortszeit).`:''}</p>`:''}
+${d.mode==='group'?`<div class="race-actions"><button class="mini-action" id="r987add">+ GRUPPE</button><button class="mini-action" id="r987distribute">GLEICHMÄSSIG VERTEILEN</button></div>${groups.map(g=>`<div class="finish-card"><strong>${esc(g.name)}</strong><button class="mini-action" data-startgroup="${g.id}" ${g.started_at||blocked?'disabled':''}>${g.started_at?'GESTARTET':'GRUPPE STARTEN'}</button></div>`).join('')}`:''}
+${d.mode==='mass'?`<button class="btn btn-orange" id="r987mass" ${blocked||!teams.some(canStart)?'disabled':''}>ALLE STARTEN</button>`:''}
+<h3>TEAMS (${teams.length})</h3>${teams.map(t=>`<div class="finish-card"><div><b>${esc(t.name)}</b><small>${t.started_at?'Start '+berlinTime(t.started_at):t.start_eligible?'Nicht gestartet':'Teilnahme noch nicht bestätigt'} · ${t.finished_at?'Ziel '+berlinTime(t.finished_at):'Nicht im Ziel'} <strong data-start="${t.started_at||''}" data-end="${t.finished_at||''}"></strong></small></div><div>${d.mode==='group'&&canStart(t)?`<select data-teamgroup="${t.id}"><option value="">Gruppe wählen</option>${groups.map(g=>`<option value="${g.id}" ${t.group_id===g.id?'selected':''}>${esc(g.name)}</option>`).join('')}</select>`:''}${d.mode==='individual'&&canStart(t)?`<button class="mini-action" data-startteam="${t.id}" ${blocked?'disabled':''}>STARTEN</button>`:''}${t.start_eligible&&t.started_at&&!t.finished_at?`<details><summary>Zielzeit manuell erfassen</summary><form data-finishteam="${t.id}"><label>Gemessene Zielzeit (Polcher Ortszeit) <input name="finish" type="datetime-local" step="1"></label><small>Leer lassen, um die aktuelle Serverzeit zu verwenden.</small><label>Grund <textarea name="reason" required maxlength="500" rows="2"></textarea></label><button class="mini-action" type="submit">ZIELZEIT SPEICHERN</button></form></details>`:''}${t.finished_at&&['qr','manual'].includes(t.finish_source)?review(t):''}${t.confirmed_at?'<small>Zieleinlauf bestätigt</small>':''}${reviewable.has(String(t.id))?`<button class="mini-action" data-reviewteam="${esc(t.id)}">ZIELEINLAUF BESTÄTIGEN</button>`:''}</div></div>`).join('')||'<p>Keine Teams in der zugeordneten Datenbank-Veranstaltung.</p>'}`;
+const action=async(a,p={},question)=>{
+  if(ev!==id()||revision!==loadRevision||(a==='start'&&blocked)||question&&!confirm(question))return;
+  try{await rpc('bkl_race_manage',{p_event_id:ev,p_action:a,...p});}
+  catch(e){msg(e);return;}
+  if(ev!==id())return;
+  try{
+    if(a==='start'&&typeof loadSharedEventData==='function'){
+      await loadSharedEventData();
+      if(typeof syncEventOverview==='function')syncEventOverview();
+    }
+    await load();
+  }catch(e){msg(Error('Gespeichert. Aktualisierung fehlgeschlagen: '+e.message));}
+};
 
 el('r987mode').onchange=e=>action('mode',{p_mode:e.target.value});el('r987reload').onclick=()=>load().catch(msg);
 el('r987add')?.addEventListener('click',()=>{const n=prompt('Name der Startgruppe');if(n?.trim())action('add_group',{p_name:n.trim()});});
