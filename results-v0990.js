@@ -44,10 +44,36 @@ host.querySelectorAll('[data-addrow]').forEach(b=>b.onclick=()=>editRow(b.datase
 async function write(table,payload,id){const q=id?sb().from(table).update(payload).eq('id',id):sb().from(table).insert(payload);const {error}=await q;if(error)throw Error(error.message);}
 async function deleteRow(r){if(!r||!confirm('Ergebnis von '+r.team_name+' endgültig löschen?'))return;const {error}=await sb().from('bkl_result_rows').delete().eq('id',r.id);if(error){alert('Löschen fehlgeschlagen: '+error.message);return;}await open();}
 function dialog(title,fields,submit,del){const d=$('r990dialog');d.innerHTML=`<form method="dialog" class="r990-form"><h2>${esc(title)}</h2>${fields}<div class="r990-actions"><button type="button" class="mini-action" id="r990cancel">ABBRECHEN</button><button type="submit" class="btn btn-orange">SPEICHERN</button>${del?'<button type="button" class="mini-action" id="r990delete">LÖSCHEN</button>':''}</div><p id="r990error" role="alert"></p></form>`;d.showModal();let busy=false;const form=d.querySelector('form'),save=form.querySelector('[type="submit"]'),cancel=$('r990cancel'),remove=$('r990delete');const setBusy=value=>{busy=value;save.disabled=value;cancel.disabled=value;if(remove)remove.disabled=value;save.textContent=value?'SPEICHERT …':'SPEICHERN';};cancel.onclick=()=>{if(!busy)d.close();};form.onsubmit=async ev=>{ev.preventDefault();if(busy)return;setBusy(true);try{await submit(new FormData(form));d.close();await open();}catch(e){if(d.open)$('r990error').textContent=e.message;else alert('Gespeichert, aber die Rangliste konnte nicht neu geladen werden: '+e.message);}finally{setBusy(false);}};if(del)remove.onclick=async()=>{if(busy||!confirm('Diesen Eintrag endgültig löschen?'))return;setBusy(true);try{await del();d.close();await open();}catch(e){if(d.open)$('r990error').textContent=e.message;else alert(e.message);}finally{setBusy(false);}};}
-function editEvent(e){dialog(e?'VERÖFFENTLICHUNG':'RANGLISTE ANLEGEN',`<label>Name<input required name="title" maxlength="150" value="${esc(e?.title||'')}"></label><label>Veranstaltungsdatum<input required type="date" name="date" value="${esc(e?.event_date||'')}"></label><label><input type="checkbox" name="published" ${!e||e.published?'checked':''}> Öffentlich sichtbar</label>`,async f=>write('bkl_result_events',{title:String(f.get('title')).trim(),event_date:f.get('date'),published:f.has('published')},e?.id),null);}
+function editEvent(e){dialog(e?'VERÖFFENTLICHUNG':'RANGLISTE ANLEGEN',`<label>Name<input required name="title" maxlength="150" value="${esc(e?.title||'')}"></label><label>Veranstaltungsdatum<input required type="date" name="date" value="${esc(e?.event_date||'')}"></label><label><input type="checkbox" name="published" ${!e||e.published?'checked':''}> Für BKL-Konten sichtbar</label>`,async f=>write('bkl_result_events',{title:String(f.get('title')).trim(),event_date:f.get('date'),published:f.has('published')},e?.id),null);}
 function editRow(eventId,r){dialog(r?'ERGEBNIS BEARBEITEN':'TEAMERGEBNIS HINZUFÜGEN',`<label>Teamname<input required maxlength="150" name="team" value="${esc(r?.team_name||'')}"></label><label>Laufzeit (HH:MM:SS)<input required name="raw" value="${fmt(r?.raw_seconds||0)}"></label><label>Strafzeit (HH:MM:SS)<input required name="penalty" value="${fmt(r?.penalty_seconds||0)}"></label><label>Bonuszeit (HH:MM:SS)<input required name="bonus" value="${fmt(r?.bonus_seconds||0)}"></label><label>Status<select name="status"><option value="finished" ${!r||r.result_status==='finished'?'selected':''}>Im Ziel</option><option value="dnf" ${r?.result_status==='dnf'?'selected':''}>Nicht im Ziel (DNF)</option><option value="dq" ${r?.result_status==='dq'?'selected':''}>Disqualifiziert (DQ)</option></select></label>`,async f=>write('bkl_result_rows',{result_event_id:eventId,team_name:String(f.get('team')).trim(),raw_seconds:parse(f.get('raw')),penalty_seconds:parse(f.get('penalty')),bonus_seconds:parse(f.get('bonus')),result_status:f.get('status')},r?.id),r?async()=>{const {error}=await sb().from('bkl_result_rows').delete().eq('id',r.id);if(error)throw Error(error.message);}:null);}
-async function open(){const host=$(adminMode?'bklResults991Admin':'bklResults990');if(!host)return;host.textContent='Ranglisten werden geladen …';try{master=false;if(sb()){const {data}=await sb().rpc('is_master');master=data===true;}await reload();render();}catch(e){host.textContent='Ergebnisse konnten nicht geladen werden: '+e.message;}}
+const loginNotice='Bitte melde dich mit deinem BKL-Konto an, um die Rangliste zu sehen.';
+let requestVersion=0;
+async function open(){
+ const host=$(adminMode?'bklResults991Admin':'bklResults990');if(!host)return;
+ const version=++requestVersion;
+ host.textContent='Ranglisten werden geladen …';
+ try{
+  master=false;
+  if(!sb())throw Error('Supabase nicht verbunden');
+  const {data:sessionData,error:sessionError}=await sb().auth.getSession();
+  if(version!==requestVersion)return;
+  if(sessionError)throw sessionError;
+  if(!sessionData?.session?.user||sessionData.session.user.is_anonymous){host.textContent=loginNotice;return;}
+  const {data}=await sb().rpc('is_master');
+  if(version!==requestVersion)return;
+  master=data===true;
+  await reload();
+  if(version===requestVersion)render();
+ }catch(e){if(version===requestVersion)host.textContent='Ergebnisse konnten nicht geladen werden: '+e.message;}
+}
 function init(){const host=document.createElement('section');host.id='bklResults990';host.className='r990-wrap';host.setAttribute('aria-label','Ergebnisse und Rangliste');const page=document.createElement('section');page.id='results990Page';page.className='page';page.appendChild(host);document.body.appendChild(page);const admin=document.createElement('section');admin.id='bklResults991Admin';admin.className='r990-wrap admin-workspace hidden';document.querySelector('#adminPage')?.appendChild(admin);const d=document.createElement('dialog');d.id='r990dialog';document.body.appendChild(d);
+sb()?.auth.onAuthStateChange((event,session)=>{
+ if(event==='SIGNED_OUT'||!session){
+  requestVersion++;master=false;
+  host.textContent=loginNotice;admin.textContent='';
+  if(d.open){d.close();d.replaceChildren();}
+ }
+});
 // Delegierter Seitenwechsel, ohne andere Navigationsfunktionen zu ueberschreiben.
 document.addEventListener('click',e=>{const b=e.target.closest('[data-page="results"]');if(!b)return;if(!window.BKLArchiveOpening)window.BKLArchiveResultsEventId=null;e.preventDefault();e.stopImmediatePropagation();if(typeof closeMenu==='function')closeMenu();document.querySelectorAll('.page').forEach(x=>x.classList.remove('active-page'));adminMode=false;page.classList.add('active-page');window.scrollTo(0,0);open();},true);
 document.addEventListener('click',e=>{if(!e.target.closest('[data-admin-module="results991"]'))return;e.preventDefault();e.stopImmediatePropagation();if(typeof demoRole!=='undefined'&&demoRole!=='master'){alert('Nur Master-Admins dürfen Ergebnisse verwalten.');return;}adminMode=true;if(typeof closeAdminPanels==='function')closeAdminPanels();admin.classList.remove('hidden');admin.scrollIntoView({block:'start'});open();},true);
