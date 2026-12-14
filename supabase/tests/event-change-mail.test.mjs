@@ -6,7 +6,7 @@ import {readFile} from 'node:fs/promises';
 test('material published event changes enqueue once per account in the same transaction',async()=>{
  const db=new PGlite();
  try{
-  await db.exec(`create role anon; create role authenticated;
+  await db.exec(`create role anon; create role authenticated; create role service_role;
    create schema auth;
    create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,is_anonymous bool);
    create table public.profiles(id uuid primary key, role text);
@@ -44,5 +44,23 @@ test('material published event changes enqueue once per account in the same tran
    users:['00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002'],
   }]);
   assert.equal((await db.query("select has_schema_privilege('authenticated','bkl_event_mail','usage') allowed")).rows[0].allowed,false);
+  // The spectator changes address before dispatch. The stale address must not be used.
+  await db.exec("update auth.users set email='new-spectator@example.invalid' where email='spectator@example.invalid'");
+  await db.exec('set role authenticated');
+  await assert.rejects(()=>db.query("select * from public.bkl_claim_event_change_mail()"),/permission denied/);
+  await db.exec('reset role; set role service_role;');
+  const claim=async email=>(await db.query('select * from public.bkl_claim_event_change_mail($1)',[email])).rows;
+  assert.deepEqual(await claim('spectator@example.invalid'),[]);
+  const [picked]=await claim('new-spectator@example.invalid');
+  assert.equal(picked.recipient,'new-spectator@example.invalid');
+  assert.deepEqual(await claim('new-spectator@example.invalid'),[]);
+  assert.equal((await db.query('select public.bkl_finish_event_change_mail($1,$2,$3,null) as ok',[picked.id,picked.claim,'test-message-id'])).rows[0].ok,true);
+  assert.deepEqual(await claim('new-spectator@example.invalid'),[]);
+  const [entrant]=await claim('entrant@example.invalid');
+  assert.equal(entrant.recipient,'entrant@example.invalid');
+  assert.equal((await db.query("select public.bkl_finish_event_change_mail($1,$2,null,'hold_smtp_result_unclear') as ok",[entrant.id,entrant.claim])).rows[0].ok,true);
+  await db.exec('reset role; update bkl_event_mail.recipients set next_attempt_at=now(); set role service_role;');
+  assert.deepEqual(await claim('entrant@example.invalid'),[]);
+
  }finally{await db.close();}
 });

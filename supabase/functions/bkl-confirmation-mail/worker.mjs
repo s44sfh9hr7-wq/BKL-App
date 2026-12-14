@@ -23,38 +23,45 @@ export function createWorker({env,fetchRpc,createTransport}) {
       if(!res.ok)throw Error("database_not_available");
       return res.json();
     };
-    let rows;
-    try{rows=await rpc("bkl_claim_confirmation_mail",mode==="test"?{p_test_recipient:testTo}:{});}
-    catch{return response({error:"queue_not_available"},503);}
-    let sent=0,failed=0;
-    for(const row of rows){
-      let providerId=null,error=null;
+    const queues=[{claim:"bkl_claim_confirmation_mail",finish:"bkl_finish_confirmation_mail",kind:"participation_confirmed"}];
+    if(env("BKL_EVENT_MAIL_ENABLED")==="true")
+      queues.push({claim:"bkl_claim_event_change_mail",finish:"bkl_finish_event_change_mail",kind:"event_changed"});
+    let sent=0,failed=0,queueUnavailable=false;
+    for(const queue of queues){
+      let rows;
       try{
-        if(mode==="test" && row.recipient!==testTo) error="hold_test_recipient";
-        else if(!/^[^\s@<>(),;]+@[^\s@<>(),;]+$/.test(row.recipient)||/[\r\n]/.test(row.recipient))
-          error="hold_invalid_recipient";
-        else {
-          const messageId="<bkl-"+row.id+"@gmx.de>";
-          const rendered=renderAppMail(row);
-          const info=await transport.sendMail({from:{name:"Bierkistenlauf Polch",address:GMX_FROM},
-            replyTo:GMX_FROM,to:row.recipient,messageId,...rendered});
-          if(Array.isArray(info.accepted)&&info.accepted.includes(row.recipient)&&!info.rejected?.length)
-            providerId=messageId;
-          else error="hold_smtp_result_unclear";
+        rows=await rpc(queue.claim,mode==="test"?{p_test_recipient:testTo}:{});
+        if(!Array.isArray(rows))throw Error("unexpected_queue_response");
+      }catch{queueUnavailable=true;continue;}
+      for(const row of rows){
+        let providerId=null,error=null;
+        try{
+          if(mode==="test" && row.recipient!==testTo) error="hold_test_recipient";
+          else if(!/^[^\s@<>(),;]+@[^\s@<>(),;]+$/.test(row.recipient)||/[\r\n]/.test(row.recipient))
+            error="hold_invalid_recipient";
+          else {
+            const messageId="<bkl-"+row.id+"@gmx.de>";
+            const rendered=renderAppMail({...row,kind:queue.kind});
+            const info=await transport.sendMail({from:{name:"Bierkistenlauf Polch",address:GMX_FROM},
+              replyTo:GMX_FROM,to:row.recipient,messageId,...rendered});
+            if(Array.isArray(info.accepted)&&info.accepted.includes(row.recipient)&&!info.rejected?.length)
+              providerId=messageId;
+            else error="hold_smtp_result_unclear";
+          }
+        }catch(e){
+          const code=Number(e?.responseCode);
+          // A server-confirmed 4xx is safe to retry. Unknown delivery, timeouts,
+          // and permanent errors are held. SMTP is not an idempotent API.
+          error=code>=400&&code<500?"smtp_retry_"+code:
+            code>=500&&code<600?"hold_smtp_"+code:"hold_smtp_result_unclear";
         }
-      }catch(e){
-        const code=Number(e?.responseCode);
-        // A server-confirmed 4xx is safe to retry. Unknown delivery, timeouts,
-        // and permanent errors are held. SMTP is not an idempotent API.
-        error=code>=400&&code<500?"smtp_retry_"+code:
-          code>=500&&code<600?"hold_smtp_"+code:"hold_smtp_result_unclear";
+        try{
+          const ok=await rpc(queue.finish,{p_id:row.id,p_claim:row.claim,p_provider_id:providerId,p_error:error});
+          if(ok&&providerId)sent++;else failed++;
+        }catch{failed++;}
       }
-      try{
-        const ok=await rpc("bkl_finish_confirmation_mail",{p_id:row.id,p_claim:row.claim,p_provider_id:providerId,p_error:error});
-        if(ok&&providerId)sent++;else failed++;
-      }catch{failed++;}
     }
     transport.close?.();
-    return response({sent,failed});
+    return queueUnavailable?response({error:"queue_not_available",sent,failed},503):response({sent,failed});
   };
 }

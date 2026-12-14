@@ -39,3 +39,27 @@ test('definite 4xx retry, unknown or invalid credentials held',async()=>{
   assert.equal(x.calls[1][1].p_error,want);assert.equal(x.calls[1][1].p_provider_id,null);
  }
 });
+test('enabled event mailbox uses same protected transport and finishes its own queue only',async()=>{
+ const to='test@example.invalid';
+ const e={BKL_MAIL_WORKER_TOKEN:'fixture',SUPABASE_URL:'https://db.invalid',SUPABASE_SERVICE_ROLE_KEY:'fixture',
+  BKL_GMX_SMTP_PASSWORD:'isolated-only',BKL_MAIL_MODE:'test',BKL_MAIL_TEST_TO:to,BKL_EVENT_MAIL_ENABLED:'true'};
+ const calls=[],mails=[];
+ const worker=createWorker({env:k=>e[k],fetchRpc:async(url,o)=>{
+  const name=url.split('/').at(-1); calls.push([name,JSON.parse(o.body)]);
+  if(name==='bkl_claim_confirmation_mail')return Response.json([]);
+  if(name==='bkl_claim_event_change_mail')return Response.json([
+    {id:'event-1',claim:'c1',event_name:'BKL Polch',changes:['date','rules'],recipient:to},
+    {id:'event-2',claim:'c2',event_name:'BKL Polch',changes:['venue'],recipient:'deny@example.invalid'},
+  ]);
+  return Response.json(true);
+ },createTransport:()=>({sendMail:async m=>{mails.push(m);return {accepted:[to],rejected:[]};}})});
+ const res=await worker(new Request('https://worker.invalid',{method:'POST',headers:{'x-bkl-worker-token':'fixture'}}));
+ assert.deepEqual(await res.json(),{sent:1,failed:1});
+ assert.deepEqual(calls.map(x=>x[0]),['bkl_claim_confirmation_mail','bkl_claim_event_change_mail','bkl_finish_event_change_mail','bkl_finish_event_change_mail']);
+ assert.deepEqual(calls[1][1],{p_test_recipient:to});
+ assert.equal(calls[3][1].p_error,'hold_test_recipient');
+ assert.equal(mails[0].from.address,GMX_FROM);
+ assert.match(mails[0].text,/Datum, Regelwerk/);
+ assert.doesNotMatch(mails[0].text,/erneut/);
+ assert.equal(mails.length,1);
+});

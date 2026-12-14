@@ -10,8 +10,15 @@ create table bkl_event_mail.revisions (
   created_at timestamptz not null default now()
 );
 create table bkl_event_mail.recipients (
+  id uuid not null unique default gen_random_uuid(),
   revision_id uuid not null references bkl_event_mail.revisions(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
+  claim uuid,
+  attempts integer not null default 0,
+  next_attempt_at timestamptz not null default now(),
+  sent_at timestamptz,
+  provider_id text,
+  last_error text,
   primary key(revision_id,user_id)
 );
 alter table bkl_event_mail.revisions enable row level security;
@@ -83,4 +90,62 @@ create trigger bkl_event_change_mail_capture
 after update of app_data on public.bkl_event_state
 for each row when (old.app_data is distinct from new.app_data)
 execute function bkl_event_mail.capture_change();
+
+-- Only the server role can execute either wrapper. Private security-definer
+-- functions avoid exposing auth.users or granting mail-table access to the browser.
+create function bkl_event_mail.claim_batch(p_test_recipient text)
+returns table(id uuid,claim uuid,recipient text,event_name text,changes text[])
+language sql security definer set search_path='' as $$
+  with picked as (
+    select q.id,u.email,r.event_name,r.changes
+      from bkl_event_mail.recipients q
+      join bkl_event_mail.revisions r on r.id=q.revision_id
+      join public.bkl_event_state e on e.id=r.event_id
+      join auth.users u on u.id=q.user_id
+      where q.sent_at is null and q.claim is null and q.next_attempt_at<=now()
+        and q.attempts<5 and r.created_at>now()-interval '1 day'
+        and (q.last_error is null or q.last_error like 'smtp_retry_%')
+        and coalesce(e.app_data->>'type','regular')='regular'
+        and e.app_data->>'status' in ('published','registration-open','registration-closed','running')
+        and u.email_confirmed_at is not null and nullif(btrim(u.email),'') is not null
+        and not coalesce(u.is_anonymous,false)
+        and (p_test_recipient is null or u.email=p_test_recipient)
+      order by r.created_at,q.id limit 5 for update of q skip locked
+  )
+  update bkl_event_mail.recipients q
+    set claim=gen_random_uuid(),attempts=q.attempts+1,next_attempt_at=now()+interval '10 minutes'
+    from picked p where q.id=p.id
+    returning q.id,q.claim,p.email,p.event_name,p.changes;
+$$;
+create function bkl_event_mail.finish_batch(p_id uuid,p_claim uuid,p_provider_id text,p_error text)
+returns boolean language sql security definer set search_path='' as $$
+  with written as (
+    update bkl_event_mail.recipients q
+    set sent_at=case when p_provider_id is not null then now() else null end,
+        provider_id=p_provider_id, last_error=case when p_provider_id is null
+          then coalesce(left(p_error,200),'hold_missing_receipt') else null end,
+        claim=null
+    where q.id=p_id and q.claim=p_claim and q.sent_at is null
+      returning 1
+  ) select exists(select 1 from written);
+$$;
+revoke all on function bkl_event_mail.claim_batch(text) from public,anon,authenticated;
+revoke all on function bkl_event_mail.finish_batch(uuid,uuid,text,text) from public,anon,authenticated;
+grant usage on schema bkl_event_mail to service_role;
+grant execute on function bkl_event_mail.claim_batch(text) to service_role;
+grant execute on function bkl_event_mail.finish_batch(uuid,uuid,text,text) to service_role;
+
+create function public.bkl_claim_event_change_mail(p_test_recipient text default null)
+returns table(id uuid,claim uuid,recipient text,event_name text,changes text[])
+language sql security invoker set search_path='' as $$
+  select * from bkl_event_mail.claim_batch(p_test_recipient);
+$$;
+create function public.bkl_finish_event_change_mail(p_id uuid,p_claim uuid,p_provider_id text,p_error text)
+returns boolean language sql security invoker set search_path='' as $$
+  select bkl_event_mail.finish_batch(p_id,p_claim,p_provider_id,p_error);
+$$;
+revoke all on function public.bkl_claim_event_change_mail(text) from public,anon,authenticated;
+revoke all on function public.bkl_finish_event_change_mail(uuid,uuid,text,text) from public,anon,authenticated;
+grant execute on function public.bkl_claim_event_change_mail(text) to service_role;
+grant execute on function public.bkl_finish_event_change_mail(uuid,uuid,text,text) to service_role;
 commit;
