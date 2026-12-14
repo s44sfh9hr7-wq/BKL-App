@@ -25,3 +25,9 @@ Die Vorlagen für Ersatzteilnahme, wesentliche Veranstaltungsänderung und Konto
 ## Tests
 
 `node --check app.js`; danach mit installiertem PGlite `node --test supabase/tests/*.test.mjs`. Die lokalen Tests senden keine echten Mails.
+
+### Automatischer Abruf: isolierte Vorprüfung
+
+`supabase/setup/bkl-mail-test-dispatch.sql` ist ausschließlich für BKL Loeschtest vorgesehen. Die Einrichtung ist standardmäßig aus und legt keinen Cron-Job an. Sie sendet kein SMTP, sondern ruft den geschützten Worker nur dann auf, wenn ein zulässiger Testauftrag wartet. Sie benötigt `pg_net`, das Test-Zahlungsschema, und die separaten Vault-Einträge `bkl_test_mail_gateway_jwt` (Projekt-Token ohne service_role), `bkl_test_mail_worker_token` und `bkl_test_mail_recipient`. Der Worker selbst muss ebenfalls auf dieselbe einzige Testadresse beschränkt sein. Keine Zugangsdaten in SQL-Dateien, Commit, Cron-Befehl oder Nutzerchat speichern.
+
+Im Testprojekt zunächst einen einzelnen autorisierten Aufruf der Funktion `bkl_mail_dispatch.request_test_delivery()` beobachten. Eine zurückgegebene HTTP-Auftragsnummer ist kein Versandbeleg. Nur nach verifizierter GMX-Annahme und Posteingang den automatischen Abruf einrichten und erneut prüfen. In der Beta nicht diese Testmigration einspielen; eine eigene, gesondert abgesicherte Konfiguration ist erforderlich.
