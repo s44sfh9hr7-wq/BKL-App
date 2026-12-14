@@ -80,5 +80,14 @@ assert.equal((await db.query("select count(*)::int as n from public.email_log"))
 assert.equal((await db.query("select confirmation_email_sent_at is not null as done from public.participation_approvals")).rows[0].done,true);
 assert.equal(Number((await book(E2,T2,9.99,uid(104))).expected),9.99);
 assert.deepEqual(await counts(),{payments:3,queued:4,approvals:2});
+const testClaim = () => as('service_role','',async()=>(await db.query("select * from public.bkl_claim_confirmation_mail($1)",['u@example.invalid'])).rows);
+const [only] = await testClaim();
+assert.equal(only.recipient,'u@example.invalid');
+assert.equal((await testClaim()).length,0);
+await as('service_role','',()=>db.query("select public.bkl_finish_confirmation_mail($1,$2,null,'hold_smtp_result_unclear')",[only.id,only.claim]));
+await db.query("update bkl_mail_internal.outbox set next_attempt_at=now()-interval '1 minute'");
+assert.equal((await testClaim()).length,0);
+const outstanding = await as('service_role','',async()=>(await db.query("select * from public.bkl_claim_confirmation_mail()")).rows);
+assert.equal(outstanding.length,1);assert.equal(outstanding[0].recipient,'v@example.invalid');
 console.log("PASS: role separation, event mapping, consent, partial and full payments, deduplication, recipients, team tariff, worker claims and email log");
 await db.close();

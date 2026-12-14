@@ -156,12 +156,14 @@ grant select,update on bkl_mail_internal.outbox to service_role;
 grant select,insert on public.email_log to service_role;
 grant select,update on public.participation_approvals to service_role;
 
-create function public.bkl_claim_confirmation_mail()
+create function public.bkl_claim_confirmation_mail(p_test_recipient text default null)
 returns table(id uuid,claim uuid,recipient text,event_name text,team_name text,paid_amount numeric)
 language sql security invoker set search_path='' as $$
   with picked as (
     select o.id from bkl_mail_internal.outbox o
-      where o.sent_at is null and o.next_attempt_at<=now()
+      where o.sent_at is null and o.claim is null and o.next_attempt_at<=now()
+        and (p_test_recipient is null or o.recipient=p_test_recipient)
+        and coalesce(o.last_error,'') not like 'hold_%'
         and (o.first_attempt_at is null or o.first_attempt_at>now()-interval '23 hours')
       order by o.created_at,o.id limit 10 for update skip locked
   )
@@ -171,8 +173,8 @@ language sql security invoker set search_path='' as $$
     from picked p where o.id=p.id
     returning o.id,o.claim,o.recipient,o.event_name,o.team_name,o.paid_amount;
 $$;
-revoke all on function public.bkl_claim_confirmation_mail() from public,anon,authenticated;
-grant execute on function public.bkl_claim_confirmation_mail() to service_role;
+revoke all on function public.bkl_claim_confirmation_mail(text) from public,anon,authenticated;
+grant execute on function public.bkl_claim_confirmation_mail(text) to service_role;
 
 create function public.bkl_finish_confirmation_mail(p_id uuid,p_claim uuid,p_provider_id text,p_error text)
 returns boolean language plpgsql security invoker set search_path='' as $$

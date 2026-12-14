@@ -1,33 +1,41 @@
-import assert from "node:assert/strict";
-let serve, calls=[];
-const vars={BKL_MAIL_WORKER_TOKEN:"test-only",SUPABASE_URL:"https://test-db.invalid",
-  SUPABASE_SERVICE_ROLE_KEY:"test-only",RESEND_API_KEY:"test-only",BKL_MAIL_FROM:"Test <test@example.invalid>"};
-globalThis.Deno={env:{get:k=>vars[k]},serve:fn=>{serve=fn}};
-globalThis.fetch=async (url,options)=>{
-  calls.push({url,options});
-  if(url.endsWith("/bkl_claim_confirmation_mail"))return Response.json([{id:"mail-1",claim:"claim-1",recipient:"test@example.invalid",event_name:"<BKL>",team_name:"Team & Co",paid_amount:"15.00"}]);
-  if(url==="https://api.resend.com/emails")return Response.json({id:"mock-provider-id"});
-  if(url.endsWith("/bkl_finish_confirmation_mail"))return Response.json(true);
-  throw new Error("unexpected request");
-};
-const modulePath=process.argv[2]||"../functions/bkl-confirmation-mail/index.ts";
-await import(modulePath);
-function req(header){return new Request("https://worker.invalid",{method:"POST",headers:{authorization:header}});}
-assert.equal((await serve(req("Bearer wrong"))).status,401);
-assert.equal(calls.length,0);
-const sending=await serve(req("Bearer test-only"));
-assert.deepEqual(await sending.json(),{sent:1,failed:0});
-assert.equal(calls.length,3);
-assert.equal(calls[1].options.headers["idempotency-key"],"bkl-team-confirmation/mail-1");
-const mail=JSON.parse(calls[1].options.body);
-assert.deepEqual(mail.to,["test@example.invalid"]);
-assert.equal(mail.reply_to,"bkl-polch@gmx.de");
-assert.match(mail.html,/&lt;BKL&gt;/);
-assert.match(mail.html,/Team &amp; Co/);
-assert.equal(JSON.parse(calls[2].options.body).p_provider_id,"mock-provider-id");
-const backup=globalThis.fetch;
-globalThis.fetch=(url,options)=>url==="https://api.resend.com/emails"?Promise.resolve(new Response("",{status:429})):backup(url,options);
-assert.deepEqual(await (await serve(req("Bearer test-only"))).json(),{sent:0,failed:1});
-assert.equal(JSON.parse(calls.at(-1).options.body).p_error,"provider_http_429");
-assert.equal(JSON.parse(calls.at(-1).options.body).p_provider_id,null);
-console.log("PASS: worker authorization, idempotency, rendering, simulated success and provider error; no external calls");
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createWorker, GMX_FROM} from '../functions/bkl-confirmation-mail/worker.mjs';
+function fixture({recipient='test@example.invalid', result, mode='test', password='isolated-only'}={}){
+ const row={id:'mail-1',claim:'claim-1',recipient,event_name:'<BKL>',team_name:'Team & Co',paid_amount:'15.00'};
+ const e={BKL_MAIL_WORKER_TOKEN:'fixture',SUPABASE_URL:'https://db.invalid',SUPABASE_SERVICE_ROLE_KEY:'fixture',
+  BKL_GMX_SMTP_PASSWORD:password,BKL_MAIL_MODE:mode,BKL_MAIL_TEST_TO:'test@example.invalid'};
+ const calls=[],mails=[]; let opts;
+ const worker=createWorker({env:k=>e[k],fetchRpc:async(url,o)=>{
+  calls.push([url,JSON.parse(o.body)]);
+  if(url.endsWith('/bkl_claim_confirmation_mail'))return Response.json([row]);
+  return Response.json(true);
+ },createTransport:options=>{opts=options;return {sendMail:async m=>{mails.push(m);if(result instanceof Error)throw result;return result??{accepted:[recipient],rejected:[]};}};}});
+ const run=(auth='fixture')=>worker(new Request('https://worker.invalid',{method:'POST',headers:{"x-bkl-worker-token":auth}}));
+ return {calls,mails,run,getConfig:()=>opts};
+}
+test('authorization and configuration fail before claiming',async()=>{
+ const x=fixture();assert.equal((await x.run('wrong')).status,401);assert.equal(x.calls.length,0);
+ const y=fixture({password:''});assert.equal((await y.run()).status,503);assert.equal(y.calls.length,0);
+});
+test('GMX is the actual From; restricted claim; TLS, escaping and receipt',async()=>{
+ const x=fixture();assert.deepEqual(await (await x.run()).json(),{sent:1,failed:0});
+ assert.deepEqual(x.calls[0][1],{p_test_recipient:'test@example.invalid'});
+ assert.equal(x.getConfig().host,'mail.gmx.net');assert.equal(x.getConfig().port,465);
+ assert.equal(x.getConfig().secure,true);assert.equal(x.getConfig().tls.rejectUnauthorized,true);
+ assert.equal(x.mails[0].from.address,GMX_FROM);assert.equal(x.mails[0].to,'test@example.invalid');
+ assert.match(x.mails[0].html,/&lt;BKL&gt;/);assert.match(x.mails[0].html,/Team &amp; Co/);
+ assert.equal(x.calls[1][1].p_provider_id,'<bkl-mail-1@gmx.de>');
+});
+test('misrouted test recipient cannot be sent even if database returns it',async()=>{
+ const x=fixture({recipient:'other@example.invalid'});
+ assert.deepEqual(await (await x.run()).json(),{sent:0,failed:1});
+ assert.equal(x.mails.length,0);assert.equal(x.calls[1][1].p_error,'hold_test_recipient');
+});
+test('definite 4xx retry, unknown or invalid credentials held',async()=>{
+ for(const [code,want] of [[421,'smtp_retry_421'],[535,'hold_smtp_535'],[undefined,'hold_smtp_result_unclear']]){
+  const x=fixture({result:Object.assign(Error('no secrets in result'),{responseCode:code})});
+  assert.deepEqual(await (await x.run()).json(),{sent:0,failed:1});
+  assert.equal(x.calls[1][1].p_error,want);assert.equal(x.calls[1][1].p_provider_id,null);
+ }
+});
