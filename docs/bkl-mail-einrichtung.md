@@ -4,6 +4,12 @@
 
 Supabase Auth verschickt separate Mails für Registrierung und Passwort-Reset. Die Vorlagen unter `supabase/templates/` werden im Supabase-Projekt hinterlegt; `{{ .ConfirmationURL }}` nicht entfernen. Der GMX-Absender lautet `bkl-polch@gmx.de`. Die SMTP-Einstellungen in Auth und im Zahlungsdienst sind getrennt.
 
+### Änderung der Konto-Adresse
+
+„Mein Profil → E-Mail ändern“ startet die Bestätigung über Supabase Auth. Vorlage: `supabase/templates/email-change.html`, Betreff: **BKL Polch: Neue E-Mail-Adresse bestätigen**. Bestätigungslink und neue Adresse werden von Supabase eingesetzt. Bei aktivierter sicherer Adressänderung verwendet Supabase die Vorlage für die bisherige und die neue Adresse; sie setzt bei keinem der beiden Texte voraus, in welchem Postfach sie angezeigt wird.
+
+Abnahme nur mit einem isolierten, bestätigten Testkonto und zwei ausdrücklich freigegebenen Adressen. Einstellungen unverändert lassen. Prüfen: alter Login bleibt vor der nötigen Bestätigung gültig, beide erwarteten Nachrichten zeigen tatsächlichen GMX-Absender und BKL-Design, und die Adressänderung ist erst nach allen erforderlichen Bestätigungen wirksam. Adressen echter BKL-Konten nicht ändern. Die getrennte Sicherheitsmeldung nach erfolgreicher Änderung ist nur dann zu erwarten, wenn sie im Projekt ausdrücklich aktiviert ist.
+
 ## Zahlungs-E-Mails
 
 Die Orga verbucht Zahlungen serverseitig. Startgeld und Abrechnungsart stammen aus dem ausgewählten BKL. Bei vollständiger Zahlung werden Teilnahmebestätigung und je ein Versandauftrag pro bestätigtem aktivem Mitglied gemeinsam gespeichert. Bei Teilzahlung entsteht kein Auftrag. Erneute Buchung nach der Bestätigung führt nicht zu doppeltem Versand. In der nicht freigeschalteten Beta sind keine lokalen Scheinbuchungen möglich.
