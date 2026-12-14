@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {PGlite} from '@electric-sql/pglite';
+import {readFile} from 'node:fs/promises';
+
+test('material published event changes enqueue once per account in the same transaction',async()=>{
+ const db=new PGlite();
+ try{
+  await db.exec(`create role anon; create role authenticated;
+   create schema auth;
+   create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,is_anonymous bool);
+   create table public.profiles(id uuid primary key, role text);
+   create table public.bkl_event_state(id uuid primary key,app_data jsonb);
+   insert into auth.users values
+    ('00000000-0000-0000-0000-000000000001','entrant@example.invalid',now(),false),
+    ('00000000-0000-0000-0000-000000000002','spectator@example.invalid',now(),false),
+    ('00000000-0000-0000-0000-000000000003','unconfirmed@example.invalid',null,false),
+    ('00000000-0000-0000-0000-000000000004','anonymous@example.invalid',now(),true);
+   insert into public.profiles select id,case when right(id::text,1)='1' then 'participant' else 'spectator' end from auth.users;
+  `);
+  await db.exec(await readFile(new URL('../setup/bkl-event-change-mail.sql',import.meta.url),'utf8'));
+  const regular='00000000-0000-0000-0000-000000000011', rehearsal='00000000-0000-0000-0000-000000000012';
+  const base={name:'BKL',type:'regular',status:'draft',date:'2027-05-22',startTime:'16:00',location:'Leggewies',navTarget:'Polch',rulesDocument:{version:1,rules:['A und B'],penalties:[{id:'p1',name:'Zeitstrafe',minutes:5}]}};
+  const insert=(id,event)=>db.query('insert into public.bkl_event_state values($1,$2)',[id,event]);
+  const update=(id,event)=>db.query('update public.bkl_event_state set app_data=$2 where id=$1',[id,event]);
+  const rows=async()=> (await db.query('select changes, array_agg(user_id order by user_id) users from bkl_event_mail.revisions r join bkl_event_mail.recipients rr on r.id=rr.revision_id group by r.id')).rows;
+  await insert(regular,base);
+  await insert(rehearsal,{...base,type:'test',status:'published'});
+  const published={...base,status:'published'};
+  await update(regular,published);
+  await update(rehearsal,{...published,type:'test',date:'2027-05-29'});
+  await update(regular,{...published,location:'  Leggewies  ',banner:'new',rulesDocument:{version:1.1,changed:'today',rules:[' A  und B '],penalties:[{id:'new-id',name:' Zeitstrafe ',minutes:'5.0'}],actions:['local audit']}});
+  assert.deepEqual(await rows(),[]);
+  const material={...published,date:'2027-05-29',startTime:'17:00',navTarget:'Polch West',rulesDocument:{version:1.2,rules:['B']}};
+  await db.exec('begin');
+  await update(regular,material);
+  assert.equal((await rows()).length,1);
+  await db.exec('rollback');
+  assert.deepEqual(await rows(),[]);
+  await update(regular,material);
+  await update(regular,material);
+  assert.deepEqual(await rows(),[{
+   changes:['date','start_time','venue','rules'],
+   users:['00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002'],
+  }]);
+  assert.equal((await db.query("select has_schema_privilege('authenticated','bkl_event_mail','usage') allowed")).rows[0].allowed,false);
+ }finally{await db.close();}
+});
