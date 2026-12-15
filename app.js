@@ -491,6 +491,12 @@ async function openBklRehearsalTeams(id){
   };
   const t=mine?.team;
   el("h3",t?"Mein Testteam: "+t.name:"Mein Testteam");
+  if(t?.membership_status==="active")button("TEST-QR SCANNEN",async()=>{
+    if(modal.open)modal.close();
+    showPage("scanner");
+    await openBklScanner(id);
+    return false;
+  });
   if(t){el("p",bklTeamStatusLabels[t.status]||t.status);if(t.members?.length)el("p",t.members.map(m=>m.alias).join(" · "));}
   const fields=["Teilnahmebedingungen","Regelwerk","Risiken","Angaben"];
   const checks=fields.map(text=>{
@@ -2331,7 +2337,15 @@ let bklScannerInstance=null;
 let bklScannerBusy=false;
 let bklScannerLibraryPromise=null;
 function scannerNotice(message){const el=$("scannerStatus");if(el)el.textContent=message;}
-function scannerEvent(){return publicEvent()||eventData;}
+function scannerEvent(){
+ if(demoLoggedIn&&isOrganizerRole()){
+  const selected=localStorage.getItem(ADMIN_SELECTED_EVENT_KEY);
+  const event=[eventData,...(window.BKL_EVENT_CACHE||[]),...adminEventList]
+    .find(e=>e?._dbId===selected&&e.type==="test");
+  if(event)return event;
+ }
+ return publicEvent()||(eventData?.type!=="test"?eventData:null);
+}
 function extractBklScanToken(raw){
  const value=String(raw||"").trim();if(!value)return "";
  try{const url=new URL(value,location.href);const token=url.searchParams.get("scan");if(token)return token.trim();
@@ -2401,12 +2415,26 @@ async function stopBklScanner(){
  try{if(scanner.isScanning)await scanner.stop();}catch(e){console.warn("Scanner-Stopp:",e)}
  try{scanner.clear()}catch(e){}
 }
-async function openBklScanner(){
- const ev=scannerEvent();
+async function openBklScanner(privateEventId=null){
+ if(!demoLoggedIn||!currentAuthUser){scannerNotice("Bitte zuerst anmelden.");return;}
+ let ev=scannerEvent();
+ if(privateEventId||ev?.type==="test"){
+  if(!ev?._dbId||ev.type!=="test"||!isOrganizerRole()||(privateEventId&&privateEventId!==ev._dbId)){
+   scannerNotice("Bitte zuerst die private Testveranstaltung in der Orga auswählen.");return;
+  }
+  const id=ev._dbId;
+  try{
+   const {data,error}=await window.bklSupabase.from("bkl_event_state").select("id,app_data").eq("id",id).single();
+   if(error||data?.app_data?.type!=="test"||data.id!==id||scannerEvent()?._dbId!==id||
+     !isOrganizerRole()||!$("scannerPage")?.classList.contains("active-page")){
+    scannerNotice("Testveranstaltung nicht verfügbar. Bitte erneut in der Orga auswählen.");return;
+   }
+   ev={...ev,status:data.app_data.status};
+  }catch(e){scannerNotice("Der Status der Testveranstaltung konnte nicht geladen werden.");return;}
+ }
  if(!ev?._dbId||ev.status!=="running"){
   scannerNotice("Der QR-Scanner ist nur während eines laufenden BKL verfügbar.");return;
  }
- if(!demoLoggedIn||!currentAuthUser){scannerNotice("Bitte zuerst anmelden.");return;}
  if(!navigator.mediaDevices?.getUserMedia){scannerNotice("Kamera nicht verfügbar. HTTPS und Kameraberechtigung prüfen.");return;}
  await stopBklScanner();
  scannerNotice("Kamera wird gestartet …");
@@ -2422,7 +2450,7 @@ async function openBklScanner(){
   scannerNotice("QR-Code in den Rahmen halten.");
  }catch(e){scannerNotice("Kamera konnte nicht gestartet werden: "+(e?.message||String(e)));await stopBklScanner();}
 }
-$("scannerStart")?.addEventListener("click",openBklScanner);
+$("scannerStart")?.addEventListener("click",()=>openBklScanner());
 $("scannerStop")?.addEventListener("click",async()=>{await stopBklScanner();scannerNotice("Kamera gestoppt.")});
 $("scannerManualForm")?.addEventListener("submit",async e=>{e.preventDefault();await stopBklScanner();await submitBklScan($("scannerManualToken")?.value)});
 document.addEventListener("click",e=>{if(e.target.closest("[data-page]")?.dataset.page!=="scanner")stopBklScanner()});
