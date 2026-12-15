@@ -4,11 +4,22 @@ const $=id=>document.getElementById(id),sb=()=>window.bklSupabase;
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>{n=Math.max(0,Math.round(Number(n)||0));return [Math.floor(n/3600),Math.floor(n%3600/60),n%60].map(x=>String(x).padStart(2,'0')).join(':');};
 const parse=s=>{s=String(s||'').trim();if(/^\d+$/.test(s))return Number(s);if(!/^(\d{1,4}:)?\d{1,2}:\d{2}$/.test(s))throw Error('Zeitformat HH:MM:SS verwenden');const a=s.split(':').map(Number);return a.length===3?a[0]*3600+a[1]*60+a[2]:a[0]*60+a[1];};
-let evs=[],rows=[],master=false,adminMode=false,selectedBkl=null;
+let evs=[],rows=[],master=false,adminMode=false,selectedBkl=null,regularArchiveLinks=new Set();
 async function query(table,columns='*'){const {data,error}=await sb().from(table).select(columns);if(error)throw Error(error.message);return data||[];}
 async function reload(){if(!sb())throw Error('Supabase nicht verbunden');
  const [e,r]=await Promise.all([query('bkl_result_events'),query('bkl_result_rows')]);
  evs=e.sort((a,b)=>String(b.event_date||'').localeCompare(String(a.event_date||'')));rows=r;
+ regularArchiveLinks=new Set();
+ // Only the confirmed historical 2026 archive spans linked and legacy records.
+ if(!adminMode){
+  const legacyEdition=evs.filter(x=>x.event_date==='2026-05-30'&&String(x.title||'').trim().toLocaleLowerCase('de')==='bierkistenlauf 2026'&&x.published);
+  const links=[...new Set(legacyEdition.map(x=>x.source_event_id).filter(Boolean))];
+  if(links.length&&legacyEdition.some(x=>!x.source_event_id)){
+   const {data}=await sb().from('bkl_event_state').select('id,kind:app_data->>type').in('id',links);
+   const regular=(data||[]).filter(x=>x.kind==='regular');
+   if(regular.length===1)regularArchiveLinks.add(regular[0].id);
+  }
+ }
  if(adminMode){const id=localStorage.getItem('bkl-v0985-admin-selected-event');if(!id)throw Error('Bitte zuerst einen BKL in der Veranstaltungsverwaltung auswählen.');
  const {data,error}=await sb().from('bkl_event_state').select('id,app_data').eq('id',id).single();if(error)throw Error(error.message);
  selectedBkl=data;const found=evs.find(x=>x.source_event_id===id);
@@ -17,13 +28,15 @@ async function reload(){if(!sb())throw Error('Supabase nicht verbunden');
  }
 }
 function rank(arr){let place=0,previous=null;return arr.map((r,i)=>{if(r.result_status==='finished'){if(previous!==r.final_seconds)place=i+1;previous=r.final_seconds;}return {...r,place:r.result_status==='finished'?place:r.result_status.toUpperCase()};});}
-// Mehrfach angelegte Ergebnisarchive desselben BKL nur einmal darstellen.
-// Datensaetze bleiben erhalten; Ergebnisse aus allen Duplikaten werden angezeigt.
+// Verknüpfte Veranstaltungen nach ihrer Identität trennen. Nur alte Archive
+// ohne Veranstaltungs-ID werden weiterhin nach Datum und Titel zusammengefasst.
 function displayGroups(){
  const visible=adminMode?evs.filter(e=>e.source_event_id===selectedBkl?.id):evs.filter(e=>e.published && (!window.BKLArchiveResultsEventId || e.source_event_id===window.BKLArchiveResultsEventId));
  const groups=new Map();
  for(const e of visible){
-  const key=String(e.event_date||'')+'|'+String(e.title||'').trim().toLocaleLowerCase('de');
+  const archiveKey='archiv:'+String(e.event_date||'')+'|'+String(e.title||'').trim().toLocaleLowerCase('de');
+  const historicMatch=!adminMode&&archiveKey==='archiv:2026-05-30|bierkistenlauf 2026'&&regularArchiveLinks.has(e.source_event_id);
+  const key=e.source_event_id&&!historicMatch?'bkl:'+e.source_event_id:archiveKey;
   if(!groups.has(key))groups.set(key,[]);
   groups.get(key).push(e);
  }
