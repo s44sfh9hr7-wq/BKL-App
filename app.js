@@ -463,8 +463,17 @@ async function openBklRehearsalTeams(id){
  const act=(action,args={})=>rpc("bkl_team_action",{p_action:action,...args});
  const manage=(action,team)=>rpc("bkl_rehearsal_manage",{p_action:action,p_team_id:team||null});
  try{
-  const [mine,teams]=await Promise.all([rpc("bkl_my_team_overview"),manage("list")]);if(!current())return;
-  showModal("Probelauf: Teams","Nur für Orga und Master. Es werden keine echten Zahlungen, Anmeldungen oder Mails ausgelöst.",[{label:"SCHLIESSEN"}]);
+  const [mine,teams,payments]=await Promise.all([rpc("bkl_my_team_overview"),manage("list"),rpc("bkl_payment_admin").catch(()=>null)]);if(!current())return;
+  const paymentByTeam=new Map((payments||[]).map(t=>[String(t.id),t]));
+  const euros=value=>Number(value).toLocaleString("de-DE",{style:"currency",currency:"EUR"});
+  const dispatch=async team=>{
+   if(!current())throw new Error("Bitte den privaten Test-BKL erneut auswählen.");
+   const {data,error}=await window.bklSupabase.functions.invoke("bkl-rehearsal-payment-mail",{body:{eventId:id,teamId:team}});
+   if(error)throw new Error("Testbuchung ist gespeichert, aber der Mailversand konnte nicht bestätigt werden.");
+   if(data?.held)throw new Error("GMX hat nicht alle Testmails bestätigt. Bitte Versandstand prüfen.");
+   if(data?.sent)alert(data.sent+" Testmail"+(data.sent===1?" wurde":"s wurden")+" von GMX angenommen.");
+  };
+  showModal("Probelauf: Teams","Nur für Orga und Master. Zahlungen sind simuliert. Testmails gehen ausschließlich an das hinterlegte Testpostfach, nicht an Teamadressen.",[{label:"SCHLIESSEN"}]);
   const host=$("modalText");if(!host)return;
   const panel=document.createElement("section");host.append(panel);
   const el=(tag,copy)=>{
@@ -512,6 +521,29 @@ async function openBklRehearsalTeams(id){
   for(const team of teams||[]){
    el("p",team.name+" · "+(bklTeamStatusLabels[team.status]||team.status));
    if(team.status==="submitted")button(team.name+": OHNE ZAHLUNG FREIGEBEN",()=>manage("confirm",team.id));
+   const payment=paymentByTeam.get(String(team.id));
+   if(payment){
+    el("p","Simuliertes Startgeld: "+euros(payment.paid)+" von "+euros(payment.expected)+" · Testmails angenommen: "+Number(payment.sent||0));
+    if(["submitted","payment_open"].includes(payment.status)){
+     button(team.name+": TESTZAHLUNG BUCHEN",async()=>{
+      const open=Math.max(0,Number(payment.expected)-Number(payment.paid));
+      const raw=prompt("Simulierten Zahlungseingang in Euro eintragen. Testmails gehen nur an das Testpostfach.",open.toFixed(2).replace(".",","));
+      if(raw===null)return false;
+      const normalized=raw.trim().replace(",",".");
+      if(!/^\d{1,6}(?:\.\d{1,2})?$/.test(normalized))throw new Error("Bitte einen gültigen Eurobetrag angeben.");
+      const key="bkl-test-payment:"+id+":"+team.id+":"+Number(normalized);
+      let request=sessionStorage.getItem(key);
+      if(!request){request=crypto.randomUUID();sessionStorage.setItem(key,request);}
+      const result=await rpc("bkl_payment_admin",{p_team_id:team.id,p_method:"cash",p_amount:Number(normalized),p_request_id:request});
+      sessionStorage.removeItem(key);
+      const booked=result?.[0];
+      if(booked?.status==="participation_confirmed"&&Number(booked.pending)>0)await dispatch(team.id);
+     });
+    }
+    if(payment.status==="participation_confirmed"&&Number(payment.pending)>0){
+     button(team.name+": VERSANDSTAND PRÜFEN",()=>dispatch(team.id));
+    }
+   }
    if(demoRole==="master"&&["published","registration-open","registration-closed"].includes(adminEventList.find(e=>e._dbId===id)?.status)){
     button(team.name+": TESTTEAM LÖSCHEN",async()=>{
      if(!confirm("Testteam „"+team.name+"“ endgültig löschen? Die Konten und andere Veranstaltungen bleiben erhalten."))return false;
