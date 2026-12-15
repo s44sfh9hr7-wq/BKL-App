@@ -2103,42 +2103,65 @@ function ageOnDate(birth, target){
   if(md<0 || (md===0 && target.getDate()<birth.getDate())) age--;
   return age;
 }
-const registerRealBtn=$("registerRealBtn");
-if(registerRealBtn){
-  registerRealBtn.addEventListener("click",async()=>{
-    const first=$("registerFirstName")?.value.trim(), last=$("registerLastName")?.value.trim();
-    const alias=$("registerAlias")?.value.trim(), email=$("registerEmail")?.value.trim();
-    const birth=$("birthDate")?.value, password=$("registerPassword")?.value||"";
-    const privacy=$("registerPrivacy")?.checked;
-    const box=$("ageResult");
-    if(!first||!last||!alias||!email||!birth||!password||!privacy){
-      box.className="eligibility-box blocked"; box.textContent="Bitte alle Pflichtfelder ausfüllen und die Datenschutzhinweise bestätigen."; return;
-    }
-    if(password.length<8){box.className="eligibility-box blocked";box.textContent="Das Passwort muss mindestens 8 Zeichen lang sein.";return;}
-    if(!window.bklSupabase){box.className="eligibility-box blocked";box.textContent="Supabase-Verbindung ist nicht verfügbar.";return;}
-    registerRealBtn.disabled=true;
-    const {data,error}=await window.bklSupabase.auth.signUp({
-      email,password,
-      options:{data:{first_name:first,last_name:last,alias,date_of_birth:birth}}
-    });
-    if(error){registerRealBtn.disabled=false;box.className="eligibility-box blocked";box.textContent="Registrierung fehlgeschlagen: "+error.message;return;}
-    const user=data.user;
-    // Wenn Supabase bereits eine Session liefert, versuchen wir das Profil anzulegen.
-    // Bei aktivierter E-Mail-Bestätigung geschieht dies nach dem ersten bestätigten Login.
-    if(data.session && user){
-      const {error:pe}=await window.bklSupabase.from("profiles").upsert({
-        id:user.id,first_name:first,last_name:last,alias,date_of_birth:birth
-      },{onConflict:"id"});
-      if(pe){console.error("Profilanlage:",pe);}
-      await syncAuthState();
-    }
-    registerRealBtn.disabled=false;
-    const age=ageOnDate(new Date(birth+"T12:00:00"),currentEventDay());
-    box.className="eligibility-box allowed";
-    box.innerHTML="<b>KONTO ANGELEGT ✓</b><br>Bitte prüfe jetzt dein E-Mail-Postfach und bestätige deine E-Mail-Adresse. Danach kannst du dich anmelden.";
-    showModal("Bestätigungs-E-Mail gesendet","Dein BKL-Konto wurde angelegt. Bitte bestätige deine E-Mail-Adresse über den Link in der E-Mail. Erst danach ist die Anmeldung vollständig.",[{label:"OK"}]);
-  });
+const registerRealBtn=$("registerRealBtn"), resendSignupBtn=$("resendSignupBtn");
+const resendSignupIdle="BESTÄTIGUNGSMAIL ERNEUT ANFORDERN";
+let signupRequestActive=false,signupRetryAfter=0,signupRefreshTimer;
+function signupFeedback(kind,message){
+  const box=$("ageResult");
+  if(box){box.className="eligibility-box "+kind;box.textContent=message;}
 }
+function updateSignupActions(){
+  clearTimeout(signupRefreshTimer);
+  const remaining=Math.max(0,Math.ceil((signupRetryAfter-Date.now())/1000));
+  if(registerRealBtn)registerRealBtn.disabled=signupRequestActive||remaining>0;
+  if(resendSignupBtn){
+    resendSignupBtn.disabled=signupRequestActive||remaining>0;
+    resendSignupBtn.textContent=remaining>0?"ERNEUT VERSUCHEN IN "+remaining+" S":resendSignupIdle;
+  }
+  if(remaining>0)signupRefreshTimer=setTimeout(updateSignupActions,1000);
+}
+function delaySignupRetry(){signupRetryAfter=Date.now()+60000;}
+const signupCheckMail="Falls eine Bestätigung für diese Adresse aussteht, prüfe dein Postfach und den Spam-Ordner. Wenn nichts ankommt, kannst du die Mail nach einer Minute erneut anfordern.";
+const signupTryLater="Die Registrierung konnte gerade nicht bestätigt werden. Deine Eingaben bleiben erhalten. Warte kurz und versuche es erneut oder fordere die Bestätigungsmail erneut an.";
+registerRealBtn?.addEventListener("click",async()=>{
+  if(signupRequestActive||Date.now()<signupRetryAfter)return;
+  const first=$("registerFirstName")?.value.trim(),last=$("registerLastName")?.value.trim();
+  const alias=$("registerAlias")?.value.trim(),emailInput=$("registerEmail"),email=emailInput?.value.trim();
+  const birth=$("birthDate")?.value,password=$("registerPassword")?.value||"";
+  if(!first||!last||!alias||!email||!birth||!password||!$("registerPrivacy")?.checked){
+    signupFeedback("blocked","Bitte alle Pflichtfelder ausfüllen und die Datenschutzhinweise bestätigen.");return;
+  }
+  if(!emailInput.validity.valid){signupFeedback("blocked","Bitte eine gültige E-Mail-Adresse eingeben.");return;}
+  if(password.length<8){signupFeedback("blocked","Das Passwort muss mindestens 8 Zeichen lang sein.");return;}
+  if(!window.bklSupabase){signupFeedback("blocked",signupTryLater);return;}
+  signupRequestActive=true;updateSignupActions();
+  try{
+    const {data,error}=await window.bklSupabase.auth.signUp({email,password,options:{data:{first_name:first,last_name:last,alias,date_of_birth:birth}}});
+    delaySignupRetry();
+    if(error){
+      if(["user_already_exists","email_exists","email_address_not_authorized"].includes(error.code))signupFeedback("allowed",signupCheckMail);
+      else signupFeedback("blocked",signupTryLater);
+      return;
+    }
+    if(data?.session&&data.user){
+      const {error:pe}=await window.bklSupabase.from("profiles").upsert({id:data.user.id,first_name:first,last_name:last,alias,date_of_birth:birth},{onConflict:"id"});
+      if(pe)console.error("Profilanlage:",pe);
+      await syncAuthState();
+      signupFeedback("allowed","Dein BKL-Konto ist angemeldet.");
+    }else signupFeedback("allowed",signupCheckMail);
+  }catch{delaySignupRetry();signupFeedback("blocked",signupTryLater);}
+  finally{signupRequestActive=false;updateSignupActions();}
+});
+resendSignupBtn?.addEventListener("click",async()=>{
+  if(signupRequestActive||Date.now()<signupRetryAfter)return;
+  const input=$("registerEmail"),email=input?.value.trim();
+  if(!email||!input.validity.valid){signupFeedback("blocked","Bitte eine gültige E-Mail-Adresse eingeben.");return;}
+  if(!window.bklSupabase){signupFeedback("blocked","Gerade keine Verbindung. Bitte versuche es später erneut.");return;}
+  signupRequestActive=true;updateSignupActions();
+  try{await window.bklSupabase.auth.resend({type:"signup",email});}
+  catch{/* Die Rückmeldung bleibt unabhängig vom Kontostatus neutral. */}
+  finally{delaySignupRetry();signupRequestActive=false;signupFeedback("allowed",signupCheckMail);updateSignupActions();}
+});
 
 async function ensureProfileAfterLogin(){
   if(!window.bklSupabase||!currentAuthUser||currentProfile) return;

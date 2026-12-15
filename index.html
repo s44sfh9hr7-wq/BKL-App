@@ -327,7 +327,8 @@
         <label class="field-label">PASSWORT *</label><div class="password-field-wrap"><input id="registerPassword" class="text-field" type="password" autocomplete="new-password" placeholder="••••••••"><button type="button" class="password-toggle" data-password-target="registerPassword" aria-label="Passwort anzeigen" aria-pressed="false">👁</button></div>
         <label class="check-row"><input id="registerPrivacy" type="checkbox"><span>Ich habe die Datenschutzhinweise zur Kontonutzung zur Kenntnis genommen.</span></label>
         <button id="registerRealBtn" class="btn btn-orange full-btn">KONTO ERSTELLEN</button>
-        <div id="ageResult" class="eligibility-box hidden"></div>
+        <div id="ageResult" class="eligibility-box hidden" aria-live="polite"></div>
+        <button id="resendSignupBtn" type="button" class="btn btn-outline full-btn">BESTÄTIGUNGSMAIL ERNEUT ANFORDERN</button>
       </div>
     </section>
   </main>
@@ -685,7 +686,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./assets/bkl-qr-core.js"></script>
 <script src="./supabase-config.js"></script>
-<script src="app.js?v=qr-setup-confirmation-1"></script>
+<script src="app.js?v=signup-retry-1"></script>
 <script src="race-v0987.js?v=race-close-1"></script>
 <script src="sponsors-v0989.js"></script>
 <script src="results-v0990.js?v=bkl-edition-1"></script>
