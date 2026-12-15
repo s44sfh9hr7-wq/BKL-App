@@ -512,6 +512,12 @@ async function openBklRehearsalTeams(id){
   for(const team of teams||[]){
    el("p",team.name+" · "+(bklTeamStatusLabels[team.status]||team.status));
    if(team.status==="submitted")button(team.name+": OHNE ZAHLUNG FREIGEBEN",()=>manage("confirm",team.id));
+   if(demoRole==="master"&&["published","registration-open","registration-closed"].includes(adminEventList.find(e=>e._dbId===id)?.status)){
+    button(team.name+": TESTTEAM LÖSCHEN",async()=>{
+     if(!confirm("Testteam „"+team.name+"“ endgültig löschen? Die Konten und andere Veranstaltungen bleiben erhalten."))return false;
+     await manage("delete",team.id);
+    });
+   }
   }
  }catch(err){
   if(current())showModal("Probelauf nicht verfügbar",err.message||"Die Testteams konnten nicht geladen werden.",[{label:"OK"}]);
