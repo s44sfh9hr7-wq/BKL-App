@@ -1440,7 +1440,7 @@ function recordFinish(id){if(raceData.finishes[id])return;raceData.finishes[id]=
 function confirmFinish(id){let f=raceData.finishes[id];if(!f)return;showModal("Zieleinlauf bestätigen?","Checkpoint-, Bonus- und Strafdaten wurden zur Prüfung bereitgestellt. Die eingefrorene Zielzeit wird nicht verändert.",[{label:"ABBRECHEN"},{label:"ZIEL BESTÄTIGEN",onClick:()=>{f.confirmed=true;f.confirmedAt=raceNow();saveRace();renderRace()}}])}
 function manualFinish(id){let reason=prompt("Begründung für die manuelle Zielzeit:");if(!reason)return;let tm=prompt("Zielzeit HH:MM:SS (leer = jetzt):");let d=new Date();if(tm&&/^\d\d:\d\d:\d\d$/.test(tm)){let [h,m,s]=tm.split(":").map(Number);d.setHours(h,m,s,0)}raceData.finishes[id]={time:d.toISOString(),confirmed:false,manual:true,reason};saveRace();renderRace()}
 $("raceStartBtn")?.addEventListener("click",()=>showModal("BKL jetzt starten?","Mit der zweiten Bestätigung wird der tatsächliche gemeinsame Startzeitpunkt gesetzt.",[{label:"ABBRECHEN"},{label:"JETZT STARTEN",onClick:()=>{raceData.status="running";raceData.start=raceNow();raceData.closed=null;saveRace();renderRace()}}]));
-$("raceFinishBtn")?.addEventListener("click",()=>showModal("BKL abschließen?","Der Rennbetrieb wird beendet. Ein Master kann die Veranstaltung später wieder öffnen.",[{label:"ABBRECHEN"},{label:"BKL ABSCHLIESSEN",onClick:()=>{raceData.status="closed";raceData.closed=raceNow();saveRace();renderRace()}}]));
+$("raceFinishBtn")?.addEventListener("click",()=>window.closeBklRaceWithResults?.(eventData?._dbId));
 function getPenaltyLog(){try{return rulesData?.penaltyLog||rulesData?.actions||[]}catch(e){return []}}
 function renderPenaltySummary(){let log=getPenaltyLog(),s={};log.forEach((p,i)=>{if(p.removed)return;let n=p.team||p.teamName||"Unbekannt";s[n]=(s[n]||0)+Number(p.minutes||0)});$("racePenaltySummary").innerHTML=Object.keys(s).length?Object.entries(s).map(([n,m])=>`<div class="penalty-row"><strong>${n}</strong><span>+ ${m} Min.</span></div>`).join(""):'<p class="payment-meta">Noch keine aktiven Strafzeiten.</p>'}
 loadRace();
@@ -1779,7 +1779,7 @@ $("eventSaveBtn")?.addEventListener("click",async()=>{
     showModal("Speichern nicht möglich","Supabase hat das Speichern abgelehnt: "+e.message,[{label:"OK"}]);
   }finally{btn.disabled=false;btn.textContent=old;}
 });
-$("completeEventBtn")?.addEventListener("click",()=>{if(!eventData?._dbId)return;showModal("BKL abschließen?",`„${eventData.name||"Dieser BKL"}“ wird als abgeschlossen markiert und erscheint danach nur noch in der Historie.`,[{label:"ABBRECHEN"},{label:"BKL ABSCHLIESSEN",action:async()=>{try{eventData.status="completed";eventData.actualEnd=new Date().toISOString();await saveSharedEventData(eventData);fillEventForm();syncEventOverview();await loadAdminEventManager();modal.close();showModal("BKL abgeschlossen","Die Veranstaltung wird nicht mehr als nächster öffentlicher BKL verwendet.",[{label:"OK"}])}catch(e){showModal("Abschluss nicht möglich",e.message,[{label:"OK"}])}}}])});
+$("completeEventBtn")?.addEventListener("click",()=>window.closeBklRaceWithResults?.(eventData?._dbId));
 $("newEventBtn")?.addEventListener("click",()=>{
   if(demoRole!=="master"){ showModal("Master-Rechte erforderlich","Nur Master-Admins dürfen einen neuen BKL anlegen.",[{label:"OK"}]); return; }
   eventData={...defaultEventData,status:"draft",name:"Neuer BKL",shortName:"BKL",date:"",startTime:"14:00"};
