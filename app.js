@@ -1618,12 +1618,21 @@ async function syncRouteQrTokens(){for(const cp of (routeData.checkpoints||[]))a
 
 
 function cloneCheckpointValue(v){return JSON.parse(JSON.stringify(v));}
+function freshEventCheckpointConfig(){
+ return {checkpoints:[1,2,3].map(n=>({id:"cp"+n,name:"Checkpoint "+n,location:"",token:newToken()})),target:newToken(),map:defaultMapData()};
+}
 function loadEventCheckpointConfig(){
   if(!eventData)return;
   const cfg=eventData.checkpointConfig;
   if(cfg&&Array.isArray(cfg.checkpoints)){
     routeData={checkpoints:cloneCheckpointValue(cfg.checkpoints),target:cfg.target||newToken()};
     mapData=cfg.map&&typeof cfg.map==="object"?cloneCheckpointValue(cfg.map):defaultMapData();
+  }else if(eventData.type==="test"){
+    // Never inherit a different BKL's locally cached route or its QR tokens.
+    const empty=freshEventCheckpointConfig();
+    routeData={checkpoints:cloneCheckpointValue(empty.checkpoints),target:empty.target};
+    mapData=cloneCheckpointValue(empty.map);
+    eventData.checkpointConfig=empty;
   }else{
     routeData=routeData&&Array.isArray(routeData.checkpoints)?cloneCheckpointValue(routeData):
       {checkpoints:[1,2,3].map(n=>({id:"cp"+n,name:"Checkpoint "+n,location:"",token:newToken()})),target:newToken()};
@@ -1694,7 +1703,7 @@ async function loadSharedEventData(){
     eventData=null;
   }
 }
-async function saveSharedEventData(ev){
+async function saveSharedEventData(ev,{preserveSetup=false}={}){
   if(!window.bklSupabase) throw new Error("Supabase-Verbindung nicht verfügbar.");
   const clean={...ev}; delete clean._dbId;
   // Preserve the centrally published rulesDocument when saving other event fields.
@@ -1708,6 +1717,13 @@ async function saveSharedEventData(ev){
     else delete clean.rulesDocument;
     if(existing?.app_data?.bonusConfig && !clean.bonusConfig)
       clean.bonusConfig=existing.app_data.bonusConfig;
+    if(preserveSetup){
+      const current=existing?.app_data||{};
+      for(const field of ["checkpointConfig","mapLayout","routeMap","bonusConfig"]){
+        if(Object.hasOwn(current,field))clean[field]=current[field];
+      }
+      clean.setupProgress={...(current.setupProgress||{}),...(clean.setupProgress?.event?{event:true}:{})};
+    }
   }
   const payload={app_data:clean,updated_at:new Date().toISOString()};
   let result;
@@ -1889,13 +1905,18 @@ $("eventSaveBtn")?.addEventListener("click",async()=>{
   }else{
     next.status=next.historicalEntry?"completed":"draft";
     next.setupProgress=next.historicalEntry?{event:true}:{};
+    if(next.type==="test"&&!next.historicalEntry)next.checkpointConfig=freshEventCheckpointConfig();
   }
   if(next.historicalEntry)next.status="completed";
   const btn=$("eventSaveBtn"); btn.disabled=true; const old=btn.textContent; btn.textContent="SPEICHERT …";
   try{
     next.setupProgress={...(next.setupProgress||{}),event:true};
-    await saveSharedEventData(next);
-    if(eventData?._dbId){localStorage.setItem(ADMIN_SELECTED_EVENT_KEY,eventData._dbId);}
+    await saveSharedEventData(next,{preserveSetup:true});
+    if(eventData?._dbId){
+      localStorage.setItem(ADMIN_SELECTED_EVENT_KEY,eventData._dbId);
+      loadEventCheckpointConfig();
+      loadEventBonusConfig();
+    }
     fillEventForm(); syncEventOverview(); loadAdminEventManager();
     showModal("Veranstaltung gespeichert",important ? "Die Veranstaltung wurde zentral in Supabase gespeichert. Browser, Web-App und andere berechtigte Geräte verwenden jetzt denselben Datenstand." : "Die Änderungen wurden zentral gespeichert.",[{label:"OK"}]);
   }catch(e){
