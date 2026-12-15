@@ -451,6 +451,43 @@ function renderAdminSelectedEventBar(){
  }
 }
 
+function mountBklRehearsalClock(host,isOpen,readTime){
+ let clock=null,elapsed=null,busy=false,nextRead=0,stale=false;
+ const tick=()=>{
+  if(!isOpen()){clearInterval(timer);return;}
+  if(!clock)return;
+  host.textContent=clock.finish===null
+    ?"Test-Stoppuhr: "+fmtDur(clock.server+performance.now()-clock.local-clock.start)+(stale?" (Verbindung unterbrochen)":"")
+    :"Test-Zielzeit: "+fmtDur(elapsed);
+ };
+ const refresh=async()=>{
+  if(busy||!isOpen())return;
+  busy=true;
+  try{
+   const r=(await readTime())?.[0];if(!isOpen())return;
+   const start=r?.started_at?Date.parse(r.started_at):NaN;
+   const finish=r?.finished_at?Date.parse(r.finished_at):null;
+   const server=Date.parse(r?.server_now);
+   stale=false;
+   if(!Number.isFinite(start)||!Number.isFinite(server)||(finish!==null&&!Number.isFinite(finish))){
+    clock=null;host.textContent="Test-Stoppuhr: Noch nicht gestartet";return;
+   }
+   clock={start,finish,server,local:performance.now()};
+   elapsed=finish===null?null:finish-start;
+   tick();
+  }catch{
+   if(!isOpen())return;
+   stale=true;
+   if(clock)tick();else host.textContent="Test-Stoppuhr: Zeit nicht verfügbar. Neuer Versuch folgt.";
+  }finally{busy=false;nextRead=performance.now()+8000;}
+ };
+ const timer=setInterval(()=>{
+  tick();
+  if(performance.now()>=nextRead&&clock?.finish==null)void refresh();
+ },1000);
+ void refresh();
+}
+
 async function openBklRehearsalTeams(id){
  const current=()=>isOrganizerRole()&&adminEventList.some(e=>e._dbId===id&&e.type==="test")&&localStorage.getItem(ADMIN_SELECTED_EVENT_KEY)===id;
  if(!current())return;
@@ -491,6 +528,10 @@ async function openBklRehearsalTeams(id){
   };
   const t=mine?.team;
   el("h3",t?"Mein Testteam: "+t.name:"Mein Testteam");
+  if(t?.membership_status==="active"){
+   const timing=el("p","Test-Stoppuhr: Lade …");
+   mountBklRehearsalClock(timing,()=>modal.open&&panel.isConnected&&current(),()=>rpc("bkl_race_my_time"));
+  }
   if(t?.membership_status==="active")button("TEST-QR SCANNEN",async()=>{
     if(modal.open)modal.close();
     showPage("scanner");
