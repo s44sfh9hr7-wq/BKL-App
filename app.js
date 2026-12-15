@@ -699,7 +699,7 @@ function addNextSetupButtonForModule(panel,module){
 function openGuidedPublish(){
   if(!bklSetupComplete() || eventData.status!=="draft") return;
   showModal("Sicherheitsabfrage · BKL veröffentlichen?",
-    `Alle verpflichtenden Einrichtungsschritte für „${eventData.name||"Unbenannt"}“ sind abgeschlossen. Mit der Bestätigung wird der Status von ENTWURF auf VERÖFFENTLICHT gesetzt und der BKL für die vorgesehenen öffentlichen Bereiche freigegeben. Wirklich veröffentlichen?`,
+    eventData.type==="test"?"Die Testveranstaltung wird freigegeben, bleibt aber nur für Orga und Master sichtbar.":`Alle Einrichtungsschritte für „${eventData.name||"Unbenannt"}“ sind abgeschlossen. Wirklich für die öffentlichen Bereiche veröffentlichen?`,
     [{label:"ABBRECHEN"},{label:"BKL VERÖFFENTLICHEN",action:async()=>{
       try{
         eventData.status="published";
@@ -1223,14 +1223,12 @@ function captureRulesEditorDraft(){
 function renderRulesAdmin(){
  $("rulesVersionLabel").textContent="V"+Number(rulesData.version).toFixed(1);$("rulesChangedLabel").textContent=rulesData.changed;
  const master=rulesMaster();
- $("rulesEditorList").innerHTML=rulesData.rules.map((r,i)=>`<div class="rule-edit-row"><span>${i+1}</span><textarea data-rule-index="${i}" rows="2" ${master?"":"disabled"}>${r}</textarea>${master?`<button data-remove-rule="${i}" class="mini-action">ENTFERNEN</button>`:""}</div>`).join("");
- $("penaltyCatalogList").innerHTML=rulesData.penalties.map((p,i)=>`<div class="penalty-edit-row"><input data-penalty-name="${i}" value="${p.name}" ${master?"":"disabled"}><label><input data-penalty-min="${i}" type="number" min="0" step=".5" value="${p.minutes}" ${master?"":"disabled"}> Min.</label>${master?`<button data-remove-penalty="${i}" class="mini-action">ENTFERNEN</button>`:""}</div>`).join("");
+ $("rulesEditorList").innerHTML=rulesData.rules.map((r,i)=>`<div class="rule-edit-row"><span>${i+1}</span><textarea data-rule-index="${i}" rows="2" ${master?"":"disabled"}>${escapeHtml(r)}</textarea>${master?`<button data-remove-rule="${i}" class="mini-action">ENTFERNEN</button>`:""}</div>`).join("");
+ $("penaltyCatalogList").innerHTML=rulesData.penalties.map((p,i)=>`<div class="penalty-edit-row"><input data-penalty-name="${i}" value="${escapeHtml(p.name)}" ${master?"":"disabled"}><label><input data-penalty-min="${i}" type="number" min="0" step=".5" value="${escapeHtml(p.minutes)}" ${master?"":"disabled"}> Min.</label>${master?`<button data-remove-penalty="${i}" class="mini-action">ENTFERNEN</button>`:""}</div>`).join("");
  $("addRuleBtn").disabled=!master;$("saveRulesBtn").disabled=!master;$("addPenaltyBtn").disabled=!master;$("savePenaltiesBtn").disabled=!master;
  document.querySelectorAll("[data-remove-rule]").forEach(b=>b.onclick=()=>{captureRulesEditorDraft();rulesData.rules.splice(Number(b.dataset.removeRule),1);renderRulesAdmin();});
  document.querySelectorAll("[data-remove-penalty]").forEach(b=>b.onclick=()=>{captureRulesEditorDraft();rulesData.penalties.splice(Number(b.dataset.removePenalty),1);renderRulesAdmin();});
- $("penaltyTeamSelect").innerHTML=adminTeams.filter(t=>t.status!=="draft").map(t=>`<option value="${t.id}">${t.name}</option>`).join("");
- $("penaltySelect").innerHTML='<option value="">Individuelle Strafe</option>'+rulesData.penalties.map(p=>`<option value="${p.id}">${p.name} · +${p.minutes} Min.</option>`).join("");
- renderPenaltyLog();
+ renderPenaltyLog().catch(()=>{});
 }
 $("addRuleBtn")?.addEventListener("click",()=>{if(!rulesMaster())return;captureRulesEditorDraft();rulesData.rules.push("");renderRulesAdmin();});
 $("saveRulesBtn")?.addEventListener("click",async()=>{
@@ -1246,29 +1244,74 @@ $("saveRulesBtn")?.addEventListener("click",async()=>{
   if(error)throw error;
   rulesData=next;localStorage.setItem(RULES_KEY,JSON.stringify(rulesData));
   invalidateSetupStep("rules",["penalties"]);renderRulesAdmin();
-  showModal("Regelwerk gespeichert",`Regelwerk V${next.version.toFixed(1)} wurde für diesen BKL in Supabase gespeichert und ist öffentlich abrufbar.`,[{label:"OK"}]);
+  showModal("Regelwerk gespeichert",eventData?.type==="test"?"Das Testregelwerk ist für Orga und Master abrufbar.":`Regelwerk V${next.version.toFixed(1)} wurde für diesen BKL in Supabase gespeichert und ist öffentlich abrufbar.`,[{label:"OK"}]);
  }catch(e){showModal("Speichern fehlgeschlagen","Das Regelwerk wurde NICHT in Supabase gespeichert: "+e.message,[{label:"OK"}]);}
  finally{btn.disabled=false;btn.textContent="REGELWERK ALS NEUE VERSION SPEICHERN";}
 });
 $("addPenaltyBtn")?.addEventListener("click",()=>{if(!rulesMaster())return;captureRulesEditorDraft();rulesData.penalties.push({id:"p"+Date.now(),name:"",minutes:0});renderRulesAdmin();});
-$("savePenaltiesBtn")?.addEventListener("click",()=>{
- if(!rulesMaster())return;
- captureRulesEditorDraft();rulesData.penalties=rulesData.penalties.map(p=>({...p,name:p.name.trim(),minutes:Number(p.minutes)})).filter(p=>p.name);
- saveRulesData();invalidateSetupStep("penalties");renderRulesAdmin();showModal("Strafenkatalog gespeichert","Der veranstaltungsbezogene Strafenkatalog wurde im Prototyp gespeichert.",[{label:"OK"}]);
+
+$("savePenaltiesBtn")?.addEventListener("click",async()=>{
+ if(!rulesMaster()||!eventData?._dbId)return;
+ captureRulesEditorDraft();
+ const id=eventData._dbId,catalog=rulesData.penalties.map(p=>({id:p.id,name:String(p.name||"").trim(),minutes:Number(p.minutes)})).filter(p=>p.name);
+ const btn=$("savePenaltiesBtn");btn.disabled=true;
+ try{
+  const {error}=await window.bklSupabase.rpc("bkl_penalty_catalog_save",{p_event_id:id,p_catalog:catalog});
+  if(error)throw error;
+  if(eventData?._dbId!==id)return;
+  rulesData.penalties=catalog;saveRulesData();invalidateSetupStep("penalties");renderRulesAdmin();
+  showModal("Strafenkatalog gespeichert","Die Katalogstrafen sind für diesen BKL zentral gespeichert.",[{label:"OK"}]);
+ }catch(e){if(eventData?._dbId===id)showModal("Speichern nicht möglich",e.message,[{label:"OK"}]);}
+ finally{btn.disabled=!rulesMaster();}
 });
-$("applyPenaltyBtn")?.addEventListener("click",()=>{
- const tid=$("penaltyTeamSelect").value,pid=$("penaltySelect").value,custom=Number($("customPenaltyMinutes").value||0),reason=$("penaltyReason").value.trim();
- const team=adminTeams.find(t=>t.id===tid),cat=rulesData.penalties.find(p=>p.id===pid);
- if(!team){showModal("Team fehlt","Bitte ein Team auswählen.",[{label:"OK"}]);return;}
- const mins=custom>0?custom:Number(cat?.minutes||0);if(mins<=0){showModal("Strafzeit fehlt","Bitte eine Katalogstrafe oder eine individuelle Strafzeit angeben.",[{label:"OK"}]);return;}
- const label=custom>0?(cat?cat.name+" / individuell":"Individuelle Strafe"):(cat?.name||"Strafe");
- rulesData.actions.unshift({team:team.name,label,minutes:mins,reason:reason||"Kein zusätzlicher Grund",by:demoRole==="master"?"Master-Admin":"Orga",at:new Date().toLocaleString("de-DE")});
- saveRulesData();$("customPenaltyMinutes").value="";$("penaltyReason").value="";renderPenaltyLog();
- showModal("Strafe eingetragen",`${team.name}: +${mins} Minuten. Der Vorgang wurde protokolliert.`,[{label:"OK"}]);
-});
-function renderPenaltyLog(){
- $("penaltyActionLog").innerHTML=`<h3 class="admin-section-title">STRAFENPROTOKOLL</h3>`+(rulesData.actions.length?rulesData.actions.map(a=>`<div class="penalty-log-row"><strong>${a.team} · +${a.minutes} Min.</strong><small>${a.label} · ${a.reason}<br>${a.at} · ${a.by}</small></div>`).join(""):'<p class="payment-meta">Noch keine Strafe eingetragen.</p>');
+async function bklPenaltyRpc(eventId,action,args={}){
+ const {data,error}=await window.bklSupabase.rpc("bkl_race_penalties",{p_event_id:eventId,p_action:action,...args});
+ if(error)throw error;return data;
 }
+let bklPenaltyRead=0;
+$("applyPenaltyBtn")?.addEventListener("click",async()=>{
+ const id=eventData?._dbId,btn=$("applyPenaltyBtn"),tid=$("penaltyTeamSelect").value;
+ if(!id||!tid||btn.disabled)return;
+ const catalog=$("penaltySelect").value||null,text=$("customPenaltyMinutes").value.trim().replace(",",".");
+ if(catalog&&text){showModal("Strafzeit wählen","Bitte entweder Katalogstrafe oder individuelle Zeit angeben.",[{label:"OK"}]);return;}
+ const minutes=Number(text),reason=$("penaltyReason").value.trim();
+ if(!catalog&&(!Number.isFinite(minutes)||minutes<=0||!reason)){showModal("Strafzeit unvollständig","Bitte positive Minuten und eine Begründung angeben.",[{label:"OK"}]);return;}
+ const seconds=catalog?null:Math.round(minutes*60),key="bkl-penalty:"+JSON.stringify([id,tid,catalog,seconds,reason]);
+ let request=sessionStorage.getItem(key);if(!request){request=crypto.randomUUID();sessionStorage.setItem(key,request);}
+ btn.disabled=true;
+ try{
+  await bklPenaltyRpc(id,"apply",{p_team_id:tid,p_penalty_id:request,p_catalog:catalog,p_seconds:seconds,p_reason:reason||null});
+  sessionStorage.removeItem(key);
+  if(eventData?._dbId!==id)return;
+  $("customPenaltyMinutes").value="";$("penaltyReason").value="";
+  showModal("Strafzeit gespeichert","Die Strafzeit wird beim Rennabschluss berücksichtigt.",[{label:"OK"}]);
+ }catch(e){if(eventData?._dbId===id)showModal("Buchen nicht möglich",e.message,[{label:"OK"}]);}
+ finally{if(eventData?._dbId===id)await renderPenaltyLog().catch(()=>{});}
+});
+async function renderPenaltyLog(){
+ const seq=++bklPenaltyRead,id=eventData?._dbId,log=$("penaltyActionLog"),team=$("penaltyTeamSelect"),cat=$("penaltySelect"),btn=$("applyPenaltyBtn");
+ if(!log||!team||!cat||!btn)return;
+ btn.disabled=true;
+ if(!id||!window.bklSupabase){team.replaceChildren();cat.replaceChildren();log.textContent="Kein BKL ausgewählt.";return;}
+ const priorTeam=team.value,priorCat=cat.value;
+ try{
+  const state=await bklPenaltyRpc(id,"list");if(seq!==bklPenaltyRead||id!==eventData?._dbId)return;
+  team.innerHTML=(state.teams||[]).map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join("");
+  cat.innerHTML='<option value="">Individuelle Strafe</option>'+(state.catalog||[]).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+' · +'+esc(p.minutes)+' Min.</option>').join("");
+  if([...team.options].some(o=>o.value===priorTeam))team.value=priorTeam;
+  if([...cat.options].some(o=>o.value===priorCat))cat.value=priorCat;
+  btn.disabled=!state.running||!team.options.length;
+  log.innerHTML='<h3 class="admin-section-title">STRAFENPROTOKOLL</h3>'+((state.penalties||[]).map(p=>'<div class="penalty-log-row"><strong>'+esc(p.team)+' · +'+esc(p.seconds)+' Sek.'+(p.removed?' (zurückgenommen)':'')+'</strong><small>'+esc(p.title)+' · '+esc(p.reason)+'</small>'+(state.running&&!p.removed?'<button type="button" class="mini-action" data-correct-penalty="'+esc(p.id)+'">STRAFZEIT ZURÜCKNEHMEN</button>':'')+'</div>').join("")||'<p class="payment-meta">Noch keine Strafzeit gespeichert.</p>');
+  log.querySelectorAll("[data-correct-penalty]").forEach(b=>b.onclick=async()=>{
+   if(id!==eventData?._dbId||b.disabled)return;
+   const reason=prompt("Warum wird die Strafzeit zurückgenommen?");if(!reason?.trim())return;
+   b.disabled=true;
+   try{await bklPenaltyRpc(id,"remove",{p_penalty_id:b.dataset.correctPenalty,p_reason:reason.trim()});await renderPenaltyLog();}
+   catch(e){b.disabled=false;showModal("Korrektur nicht möglich",e.message,[{label:"OK"}]);}
+  });
+ }catch(e){if(seq===bklPenaltyRead&&id===eventData?._dbId){team.replaceChildren();cat.replaceChildren();log.textContent="Strafzeiten nicht verfügbar: "+e.message;}}
+}
+
 loadRulesData();
 // V0.9.9.4: Veranstaltungsbezogene Regelwerke werden zentral aus Supabase geladen.
 async function fetchRulesFromSupabase(eventId, forAdmin=false){
@@ -1613,8 +1656,9 @@ async function saveSharedEventData(ev){
     const {data:existing,error:readError}=await window.bklSupabase.from("bkl_event_state")
       .select("app_data").eq("id",ev._dbId).single();
     if(readError)throw readError;
-    if(existing?.app_data?.rulesDocument && !clean.rulesDocument)
+    if(existing?.app_data?.rulesDocument)
       clean.rulesDocument=existing.app_data.rulesDocument;
+    else delete clean.rulesDocument;
     if(existing?.app_data?.bonusConfig && !clean.bonusConfig)
       clean.bonusConfig=existing.app_data.bonusConfig;
   }
