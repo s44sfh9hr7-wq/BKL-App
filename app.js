@@ -710,20 +710,24 @@ function validateSetupStep(key){
   if(key==="penalties" && !(rulesData?.penalties||[]).some(p=>String(p.name||"").trim() && Number(p.minutes)>=0)) return "Bitte mindestens eine Strafe im Strafenkatalog anlegen und speichern.";
   return "";
 }
+const bklSetupInFlight=new Set();
 async function completeBklSetupStep(key){
-  if(!(eventData&&eventData._dbId)) return;
+  const ev=eventData,id=ev?._dbId;
+  if(!id||bklSetupInFlight.has(id))return;
   const problem=validateSetupStep(key); if(problem){showModal("Schritt noch nicht vollständig",problem,[{label:"OK"}]);return;}
-  eventData.setupProgress={...(eventData.setupProgress||{}),[key]:true};
+  bklSetupInFlight.add(id);
   try{
     if(key==="checkpoints"){writeCheckpointConfigToEvent();await syncRouteQrTokens();}
     if(key==="bonus"){writeBonusConfigToEvent();await syncBonusQrTokens();}
-    await saveSharedEventData(eventData);
+    if(eventData?._dbId!==id)return;
+    await saveSharedEventData({...ev,setupProgress:{...(ev.setupProgress||{}),[key]:true}});
     syncEventOverview();
     refreshSetupButtons();
     showModal("Schritt abgeschlossen","Der nächste Einrichtungsschritt wurde freigeschaltet.",[{label:"WEITER"}]);
   }catch(e){
-    showModal("Speichern nicht möglich","Der Fortschritt konnte nicht gespeichert werden: "+e.message,[{label:"OK"}]);
-  }
+    if(eventData?._dbId===id)
+      showModal("Speichern nicht möglich","Der Fortschritt konnte nicht gespeichert werden: "+e.message,[{label:"OK"}]);
+  }finally{bklSetupInFlight.delete(id);}
 }
 function addSetupCompleteButton(panel,key){
   if(!panel || (eventData?.setupProgress||{})[key]) return;
@@ -1469,11 +1473,11 @@ function renderQrCanvas(id,value){
     ctx.textAlign="center";ctx.fillText("QR-CODE KONNTE NICHT",230,215);ctx.fillText("ERZEUGT WERDEN",230,245);
   }
 }
-function showQR(id){let c=id==="target"?{name:"ZIEL",token:routeData.target}:routeData.checkpoints.find(x=>x.id===id); registerQrToken(c.token,id==="target"?"target":"checkpoint",id,c.name);$("qrView").classList.remove("hidden");$("qrContent").innerHTML=`<span class="eyebrow">BKL 2027</span><h2>${c.name}</h2>${qrGraphic(qrPayload(c.token))}<p class="qr-token">Token: ${c.token}</p><p class="payment-meta">Prototyp-Vorschau. Der Token wird später serverseitig Veranstaltung und Station zugeordnet.</p>${id==="target"?'<button id="targetRegen" class="btn btn-outline">ZIEL-QR NEU ERZEUGEN</button>':""}`;$("targetRegen")?.addEventListener("click",()=>showModal("Ziel-QR neu erzeugen?","Der alte Ziel-Code wird ungültig.",[{label:"ABBRECHEN"},{label:"NEU ERZEUGEN",onClick:()=>{routeData.target=newToken();saveRoute();showQR("target")}}]));$("qrView").scrollIntoView({behavior:"smooth"})}
+function showQR(id){let c=id==="target"?{name:"ZIEL",token:routeData.target}:routeData.checkpoints.find(x=>x.id===id); registerQrToken(c.token,id==="target"?"target":"checkpoint",id,c.name);$("qrView").classList.remove("hidden");$("qrContent").innerHTML=`<span class="eyebrow">${escapeHtml(eventData?.name||"BKL")}</span><h2>${escapeHtml(c.name)}</h2>${qrGraphic(qrPayload(c.token))}<p class="qr-token">Token: ${escapeHtml(c.token)}</p><p class="payment-meta">QR-Vorschau. Schließe die Checkpoint-Einrichtung ab, bevor du den Code im Rennen verwendest.</p>${id==="target"?'<button id="targetRegen" class="btn btn-outline">ZIEL-QR NEU ERZEUGEN</button>':""}`;$("targetRegen")?.addEventListener("click",()=>showModal("Ziel-QR neu erzeugen?","Der alte Ziel-Code wird ungültig.",[{label:"ABBRECHEN"},{label:"NEU ERZEUGEN",onClick:()=>{routeData.target=newToken();saveRoute();showQR("target")}}]));$("qrView").scrollIntoView({behavior:"smooth"})}
 $("cpDesiredCount")?.addEventListener("change",e=>setCheckpointCount(e.target.value));
 $("generateAllCheckpointQr")?.addEventListener("click",()=>showModal("Alle Checkpoint-QR-Codes neu erzeugen?","Die bisherigen Checkpoint-Codes werden ungültig. Der Ziel-QR bleibt unverändert.",[{label:"ABBRECHEN"},{label:"ALLE GENERIEREN",action:async()=>{routeData.checkpoints.forEach(c=>c.token=newToken());saveRoute();writeCheckpointConfigToEvent();await syncRouteQrTokens();await saveSharedEventData(eventData);modal.close();renderRoute();showModal("QR-Codes erzeugt","Alle Checkpoint-QR-Codes wurden neu erzeugt.",[{label:"OK"}])}}]));
 $("targetQr")?.addEventListener("click",()=>showQR("target"));$("appQrBtn")?.addEventListener("click",()=>{const u="https://s44sfh9hr7-wq.github.io/BKL-App/";$("qrView").classList.remove("hidden");$("qrContent").innerHTML=`<span class="eyebrow">DAUERHAFTER BKL-APP-QR</span><h2>BKL-APP ÖFFNEN</h2>${qrGraphic(u)}<p class="qr-token">${u}</p><p class="payment-meta">Für Plakate, Banner, Flyer und Werbung. Dieser QR bleibt unverändert.</p><button class="btn btn-orange" onclick="window.print()">DRUCKEN</button>`});$("qrClose")?.addEventListener("click",()=>$("qrView").classList.add("hidden"));
-$("qrAll")?.addEventListener("click",()=>{$("qrView").classList.remove("hidden");$("qrContent").innerHTML='<span class="eyebrow">DRUCKANSICHT</span><h2>ALLE QR-CODES</h2><div class="qr-all">'+routeData.checkpoints.map(c=>`<div><h3>${c.name}</h3>${qrGraphic(qrPayload(c.token))}<small>${c.location}</small></div>`).join("")+`<div><h3>ZIEL</h3>${qrGraphic(qrPayload(routeData.target))}</div></div><button class="btn btn-orange" onclick="window.print()">DRUCKEN</button>`;$("qrView").scrollIntoView({behavior:"smooth"})});
+$("qrAll")?.addEventListener("click",()=>{$("qrView").classList.remove("hidden");$("qrContent").innerHTML='<span class="eyebrow">DRUCKANSICHT</span><h2>ALLE QR-CODES</h2><div class="qr-all">'+routeData.checkpoints.map(c=>`<div><h3>${escapeHtml(c.name)}</h3>${qrGraphic(qrPayload(c.token))}<small>${escapeHtml(c.location||"")}</small></div>`).join("")+`<div><h3>ZIEL</h3>${qrGraphic(qrPayload(routeData.target))}</div></div><button class="btn btn-orange" onclick="window.print()">DRUCKEN</button>`;$("qrView").scrollIntoView({behavior:"smooth"})});
 loadRoute();
 
 
@@ -1607,14 +1611,25 @@ function openLiveMapAdmin(){loadMap();applyEventRouteMap();setTimeout(refreshLiv
 function renderMap(){const s=checkpointSetupState();$("mapCpCount").textContent=s.linked+" / "+s.total+" VERKNÜPFT";$("mapMarkers").innerHTML=mapData.checkpoints.map((c,i)=>`<button class="map-marker ${c.id===mapData.selected?"selected":""}" style="left:${c.x}%;top:${c.y}%" data-mid="${c.id}"><span>${i+1}</span></button>`).join("")+(mapData.target?`<button class="map-marker target-marker" style="left:${mapData.target.x}%;top:${mapData.target.y}%"><span>Z</span></button>`:"");document.querySelectorAll("[data-mid]").forEach(e=>e.onclick=v=>{v.stopPropagation();mapData.selected=e.dataset.mid;saveMap();renderMap()});let c=mapData.checkpoints.find(x=>x.id===mapData.selected);$("mapCpEditor").innerHTML=checkpointStatusHtml()+(c?`<div class="map-edit-card"><strong>${escapeHtml(c.name)}</strong><label>Name<input id="mapName" value="${escapeHtml(c.name)}"></label><label>QR-Checkpoint<select id="mapLink"><option value="">Nicht verknüpft</option>${routeData.checkpoints.map(r=>`<option value="${r.id}" ${c.routeId===r.id?"selected":""}>${escapeHtml(r.name)}</option>`).join("")}</select></label><small>Position ${c.x.toFixed(2)} % / ${c.y.toFixed(2)} %</small></div>`:"")}
 
 async function registerQrToken(token,kind,refId,label,strict=false){
- if(!window.bklSupabase||!eventData?._dbId||!token)return;
+ if(!window.bklSupabase||!eventData?._dbId||!token){
+  if(strict)throw new Error("Veranstaltung, Verbindung oder QR-Code fehlt.");
+  return;
+ }
  let map_x=null,map_y=null,sequence_no=null;
  if(kind==="checkpoint"){const i=routeData.checkpoints.findIndex(x=>x.id===refId),m=(mapData.checkpoints||[]).find(x=>x.routeId===refId);sequence_no=i>=0?i+1:null;if(m){map_x=m.x;map_y=m.y}}
  if(kind==="target"&&mapData.target){map_x=mapData.target.x;map_y=mapData.target.y;sequence_no=(routeData.checkpoints?.length||0)+1}
  const row={token,event_id:eventData._dbId,kind,ref_id:refId,label,active:true,sequence_no,map_x,map_y};
  const {error}=await window.bklSupabase.from("bkl_qr_tokens").upsert(row,{onConflict:"token"}); if(error){if(strict)throw error;console.warn("QR-Token konnte nicht synchronisiert werden:",error);}
 }
-async function syncRouteQrTokens(){for(const cp of (routeData.checkpoints||[]))await registerQrToken(cp.token,"checkpoint",cp.id,cp.name);await registerQrToken(routeData.target,"target","target","ZIEL")}
+async function syncRouteQrTokens(){
+ const eventId=eventData?._dbId;
+ const stations=(routeData.checkpoints||[]).map(cp=>[cp.token,"checkpoint",cp.id,cp.name]);
+ stations.push([routeData.target,"target","target","ZIEL"]);
+ for(const entry of stations){
+  if(!eventId||eventData?._dbId!==eventId)throw new Error("Der ausgewählte BKL hat gewechselt.");
+  await registerQrToken(...entry,true);
+ }
+}
 
 
 function cloneCheckpointValue(v){return JSON.parse(JSON.stringify(v));}
