@@ -1,7 +1,6 @@
--- Reviewed candidate: do not apply without the matching Orga UI and event-link safeguards.
 CREATE OR REPLACE FUNCTION bkl_team_internal.rehearsal_link_ok(p_event_id uuid,p_link uuid)
 RETURNS boolean LANGUAGE sql STABLE SET search_path TO '' AS $$
- SELECT p_link IS NOT NULL AND EXISTS (SELECT 1 FROM public.events x WHERE x.id=p_link)
+ SELECT p_link = p_event_id AND EXISTS (SELECT 1 FROM public.events x WHERE x.id=p_link AND x.event_type::text='test')
     AND NOT EXISTS (SELECT 1 FROM public.bkl_race_settings s WHERE s.event_id<>p_event_id AND s.teams_event_id=p_link)
     AND NOT EXISTS (SELECT 1 FROM public.bkl_event_state e WHERE e.id=p_link AND e.id<>p_event_id)
 $$;
@@ -1142,3 +1141,79 @@ AS $function$
     ) from chosen c
   ));
 $function$;
+
+
+CREATE OR REPLACE FUNCTION bkl_team_internal.protect_rehearsal_event_type()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
+BEGIN
+ IF ((OLD.app_data->>'type' = 'test') IS TRUE) IS DISTINCT FROM ((NEW.app_data->>'type' = 'test') IS TRUE)
+   AND (
+     EXISTS (SELECT 1 FROM public.teams t WHERE t.event_id=OLD.id)
+     OR EXISTS (SELECT 1 FROM public.bkl_race_settings s WHERE (s.event_id<>OLD.id AND s.teams_event_id=OLD.id) OR (s.event_id=OLD.id AND s.teams_event_id<>OLD.id))
+     OR EXISTS (SELECT 1 FROM public.bkl_result_events r WHERE r.source_event_id=OLD.id)
+   ) THEN
+   RAISE EXCEPTION 'Veranstaltungsart nach Teamanmeldung oder Ergebnis nicht änderbar';
+ END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER bkl_protect_rehearsal_event_type BEFORE UPDATE OF app_data ON public.bkl_event_state
+FOR EACH ROW EXECUTE FUNCTION bkl_team_internal.protect_rehearsal_event_type();
+
+CREATE OR REPLACE FUNCTION bkl_team_internal.protect_rehearsal_team_link()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
+BEGIN
+ IF NEW.teams_event_id IS NOT NULL AND NEW.teams_event_id<>NEW.event_id AND
+   (EXISTS (SELECT 1 FROM public.bkl_event_state e WHERE e.id=NEW.event_id AND e.app_data->>'type'='test')
+    OR EXISTS (SELECT 1 FROM public.events e WHERE e.id=NEW.teams_event_id AND e.event_type::text='test')) THEN
+   RAISE EXCEPTION 'Test-BKL dürfen ihre Teams nicht mit anderen BKL teilen';
+ END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER bkl_protect_rehearsal_team_link BEFORE INSERT OR UPDATE OF teams_event_id,event_id ON public.bkl_race_settings
+FOR EACH ROW EXECUTE FUNCTION bkl_team_internal.protect_rehearsal_team_link();
+
+CREATE OR REPLACE FUNCTION public.bkl_rehearsal_manage(p_event_id uuid,p_action text,p_team_id uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
+DECLARE
+ v_actor uuid:=auth.uid();
+ v_event jsonb;
+ v_team public.teams%ROWTYPE;
+ v_count integer; v_ready integer;
+BEGIN
+ IF v_actor IS NULL OR coalesce(auth.jwt()->>'is_anonymous','false')='true' OR NOT public.is_admin()
+  OR NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.id=v_actor AND p.account_locked IS NOT TRUE)
+ THEN RAISE EXCEPTION 'Nur aktive Orga/Master'; END IF;
+ SELECT app_data INTO v_event FROM public.bkl_event_state WHERE id=p_event_id FOR SHARE;
+ IF v_event->>'type' IS DISTINCT FROM 'test' OR NOT bkl_team_internal.rehearsal_link_ok(
+  p_event_id,coalesce((SELECT s.teams_event_id FROM public.bkl_race_settings s WHERE s.event_id=p_event_id),p_event_id))
+ THEN RAISE EXCEPTION 'Nur ein privater Test-BKL mit eigener Teamzuordnung'; END IF;
+ IF p_action='list' THEN
+   RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('id',t.id,'name',t.name,'status',t.status) ORDER BY t.name,t.id)
+   FROM public.teams t WHERE t.event_id=p_event_id),'[]'::jsonb);
+ END IF;
+ IF coalesce(v_event->>'status','draft') NOT IN ('published','registration-open','registration-closed')
+ THEN RAISE EXCEPTION 'Nur vor dem Start des Probelaufs möglich'; END IF;
+ SELECT * INTO v_team FROM public.teams WHERE id=p_team_id AND event_id=p_event_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Testteam nicht gefunden'; END IF;
+ IF p_action='confirm' THEN
+   IF v_team.status='participation_confirmed' AND v_team.participation_confirmed_at IS NOT NULL
+   THEN RETURN jsonb_build_object('ok',true,'already_confirmed',true); END IF;
+   IF v_team.status<>'submitted' THEN RAISE EXCEPTION 'Team muss zuerst eingereicht werden'; END IF;
+   SELECT count(*),count(*) FILTER (WHERE c.terms_accepted AND c.rules_accepted AND c.risks_accepted AND c.accuracy_confirmed
+      AND u.email_confirmed_at IS NOT NULL AND p.account_locked IS NOT TRUE AND p.id IS NOT NULL
+      AND extract(year FROM age(nullif(v_event->>'date','')::date,p.date_of_birth))>=coalesce(nullif(v_event->>'minAge','')::int,18)
+      AND EXISTS (SELECT 1 FROM public.admin_memberships a WHERE a.user_id=m.user_id AND a.status='active' AND a.admin_role IN ('orga','master')))
+   INTO v_count,v_ready
+   FROM public.team_members m LEFT JOIN auth.users u ON u.id=m.user_id LEFT JOIN public.profiles p ON p.id=m.user_id
+   LEFT JOIN public.bkl_participant_consents c ON c.event_id=p_event_id AND c.user_id=m.user_id
+   WHERE m.team_id=p_team_id AND m.event_id=p_event_id AND m.status='active' AND m.removed_at IS NULL;
+   IF v_count NOT BETWEEN 2 AND 4 OR v_count<>v_ready THEN RAISE EXCEPTION 'Nicht alle Testteilnehmenden erfüllen die Voraussetzungen'; END IF;
+   UPDATE public.teams SET status='participation_confirmed',participation_confirmed_at=now(),updated_at=now() WHERE id=p_team_id;
+   INSERT INTO public.bkl_security_audit(actor_id,action,details) VALUES(v_actor,'rehearsal_team_confirmed',jsonb_build_object('event_id',p_event_id,'team_id',p_team_id));
+
+ ELSE RAISE EXCEPTION 'Unbekannte Aktion';
+ END IF;
+ RETURN jsonb_build_object('ok',true);
+END $$;
+REVOKE ALL ON FUNCTION public.bkl_rehearsal_manage(uuid,text,uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.bkl_rehearsal_manage(uuid,text,uuid) TO authenticated;
