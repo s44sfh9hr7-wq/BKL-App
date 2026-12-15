@@ -445,6 +445,77 @@ function renderAdminSelectedEventBar(){
  if(!e){bar.classList.add("hidden");bar.innerHTML="";return;}
  bar.classList.remove("hidden");bar.innerHTML=`<div><small>AKTIV VERWALTET</small><strong>${escapeHtml(e.name||"BKL")}</strong></div><button id="adminChangeEvent" class="mini-action">BKL WECHSELN</button>`;
  $("adminChangeEvent")?.addEventListener("click",()=>{$("adminEventManager")?.scrollIntoView({behavior:"smooth",block:"start"});});
+ if(e.type==="test"&&isOrganizerRole()){
+  const b=document.createElement("button");b.type="button";b.className="mini-action";b.textContent="PROBELAUF: TEAMS";
+  b.onclick=()=>openBklRehearsalTeams(e._dbId);bar.append(b);
+ }
+}
+
+async function openBklRehearsalTeams(id){
+ const current=()=>isOrganizerRole()&&adminEventList.some(e=>e._dbId===id&&e.type==="test")&&localStorage.getItem(ADMIN_SELECTED_EVENT_KEY)===id;
+ if(!current())return;
+ const rpc=async(name,args={})=>{
+  if(!current())throw new Error("Bitte den privaten Test-BKL erneut auswählen.");
+  const {data,error}=await window.bklSupabase.rpc(name,{p_event_id:id,...args});
+  if(error)throw error;
+  return data;
+ };
+ const act=(action,args={})=>rpc("bkl_team_action",{p_action:action,...args});
+ const manage=(action,team)=>rpc("bkl_rehearsal_manage",{p_action:action,p_team_id:team||null});
+ try{
+  const [mine,teams]=await Promise.all([rpc("bkl_my_team_overview"),manage("list")]);if(!current())return;
+  showModal("Probelauf: Teams","Nur für Orga und Master. Es werden keine echten Zahlungen, Anmeldungen oder Mails ausgelöst.",[{label:"SCHLIESSEN"}]);
+  const host=$("modalText");if(!host)return;
+  const panel=document.createElement("section");host.append(panel);
+  const el=(tag,copy)=>{
+   const n=document.createElement(tag);n.textContent=copy;panel.append(n);return n;
+  };
+  let busy=false;
+  const button=(label,fn)=>{
+   const b=el("button",label);b.type="button";b.className="btn btn-outline full-btn";
+   b.onclick=async()=>{
+    if(busy||!current())return;busy=true;b.disabled=true;
+    try{if(await fn()!==false && panel.isConnected)await openBklRehearsalTeams(id);}
+    catch(err){if(panel.isConnected)el("p",err.message||"Aktion nicht möglich.");}
+    finally{busy=false;b.disabled=false;}
+   };
+  };
+  const t=mine?.team;
+  el("h3",t?"Mein Testteam: "+t.name:"Mein Testteam");
+  if(t){el("p",bklTeamStatusLabels[t.status]||t.status);if(t.members?.length)el("p",t.members.map(m=>m.alias).join(" · "));}
+  const fields=["Teilnahmebedingungen","Regelwerk","Risiken","Angaben"];
+  const checks=fields.map(text=>{
+   const row=el("label",""),ch=document.createElement("input");ch.type="checkbox";
+   row.style.display="block";row.append(ch,document.createTextNode(" "+text+": Bestätigung im Probelauf simulieren"));return ch;
+  });
+  button("TESTBESTÄTIGUNGEN SPEICHERN",async()=>{
+   if(checks.some(el=>!el.checked))throw new Error("Bitte alle vier Testbestätigungen auswählen.");
+   await rpc("bkl_participant_register",{p_terms:true,p_rules:true,p_risks:true,p_accuracy:true,p_photo:false});
+   el("p","Testbestätigungen gespeichert.");return false;
+  });
+  if(!t){
+   button("TESTTEAM GRÜNDEN",async()=>{
+    const name=prompt("Name des Testteams (3–80 Zeichen):");if(!name?.trim())return false;
+    await act("create",{p_team_name:name.trim()});
+   });
+  }else if(t.membership_status==="invited"){
+   button("EINLADUNG ANNEHMEN",()=>act("accept_invitation",{p_team_id:t.id}));
+  }else if(t.captain_id===currentAuthUser?.id&&t.status==="forming"){
+   button("ORGA-MITGLIED EINLADEN",async()=>{
+    const alias=prompt("Alias des Orga-Mitglieds:");if(!alias?.trim())return false;
+    await act("invite",{p_team_id:t.id,p_team_name:alias.trim()});
+   });
+   button("TESTTEAM EINREICHEN",()=>act("submit",{p_team_id:t.id}));
+  }
+  el("h3","Testteams verwalten");
+  if(!teams?.length)el("p","Noch keine Testteams.");
+  for(const team of teams||[]){
+   el("p",team.name+" · "+(bklTeamStatusLabels[team.status]||team.status));
+   if(team.status==="submitted")button(team.name+": OHNE ZAHLUNG FREIGEBEN",()=>manage("confirm",team.id));
+  }
+ }catch(err){
+  if(current())showModal("Probelauf nicht verfügbar",err.message||"Die Testteams konnten nicht geladen werden.",[{label:"OK"}]);
+ }
 }
 
 const BKL_SETUP_STEPS=[
