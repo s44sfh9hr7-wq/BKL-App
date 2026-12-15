@@ -845,7 +845,38 @@ async function bklRemoveLegalDocument(type){
 }
 
 function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));}
-let masterAccountRows=[];
+let masterAccountRows=[], masterSuccessionRows=null;
+function masterSuccessionControls(x){
+ const protectedNote='<small class="account-protected">Master-Entzug nur im Vier-Augen-Verfahren</small>';
+ if(x.id===currentAuthUser?.id)return protectedNote;
+ if(!Array.isArray(masterSuccessionRows))return protectedNote+'<small>Vier-Augen-Funktion derzeit nicht abrufbar.</small>';
+ const request=masterSuccessionRows.find(r=>r.target===x.id);
+ if(request){
+   if(request.requested_by===currentAuthUser?.id)return protectedNote+'<small>Wartet auf Bestätigung eines anderen Masters.</small>';
+   return protectedNote+'<button class="mini-action danger-lite" data-master-approve="'+esc(request.id)+'" data-master-target="'+esc(x.id)+'">MASTER-ENTZUG BESTÄTIGEN</button>';
+ }
+ const count=masterAccountRows.filter(a=>a.effective_role==="master"&&!a.account_locked).length;
+ if(count<3)return protectedNote+'<small>Zuerst einen weiteren Master ernennen.</small>';
+ return protectedNote+'<button class="mini-action danger-lite" data-master-request="'+esc(x.id)+'">MASTER-ENTZUG BEANTRAGEN</button>';
+}
+function confirmMasterSuccession(target,request){
+ const account=masterAccountRows.find(x=>x.id===target);if(!account||demoRole!=="master")return;
+ const label=account.alias||account.email||"dieses Konto";
+ showModal(request?"Master-Rechte entziehen?":"Master-Entzug beantragen?",
+  request?('Das Konto „'+label+'“ verliert die Master-Rechte. Das Konto und vorhandene Orga-Rechte bleiben bestehen.'):
+  ('Ein anderer aktiver Master muss den Antrag für „'+label+'“ bestätigen. Bis dahin ändert sich nichts.'),
+  [{label:"ABBRECHEN"},{label:request?"MASTER-ENTZUG BESTÄTIGEN":"ANTRAG STELLEN",action:async()=>{
+   try{
+    const {data,error}=await window.bklSupabase.rpc("bkl_master_succession",request?
+      {p_action:"approve",p_request:request}:{p_action:"request",p_target:target});
+    if(error)throw error;
+    if(!data?.ok)throw new Error("Die Änderung wurde nicht bestätigt.");
+    await loadMasterAccounts();
+    showModal(request?"Master-Rechte entzogen":data.already_open?"Antrag bereits offen":"Antrag gestellt",
+     request?"Das Konto wurde nicht gelöscht.":"Ein anderer aktiver Master kann den Antrag in der Kontenverwaltung bestätigen.",[{label:"OK"}]);
+   }catch(e){showModal("Nicht möglich",e.message,[{label:"OK"}]);}
+  }}]);
+}
 function accountRoleLabel(r){return r==="master"?"MASTER-ADMIN":r==="orga"?"ORGA-TEAM":"BENUTZER";}
 async function openAccountsAdmin(){
   if(demoRole!=="master")return;
@@ -855,7 +886,11 @@ async function openAccountsAdmin(){
 async function loadMasterAccounts(){
   const list=$("accountAdminList"); if(!list||!window.bklSupabase)return;
   list.innerHTML='<div class="empty-state"><h3>KONTEN WERDEN GELADEN</h3></div>';
-  const {data,error}=await window.bklSupabase.rpc("bkl_master_list_accounts");
+  const [{data,error},pending]=await Promise.all([
+   window.bklSupabase.rpc("bkl_master_list_accounts"),
+   window.bklSupabase.rpc("bkl_master_succession",{p_action:"list"})
+  ]);
+  masterSuccessionRows=pending.error?null:pending.data;
   if(error){list.innerHTML=`<div class="empty-state"><h3>KONTEN NICHT VERFÜGBAR</h3><p>${esc(error.message)}</p><p>Bitte zuerst supabase-v0969.sql ausführen.</p></div>`;return;}
   masterAccountRows=Array.isArray(data)?data:[]; renderMasterAccounts();
 }
@@ -869,7 +904,7 @@ function renderMasterAccounts(){
     const role=x.effective_role||"user",name=[x.first_name,x.last_name].filter(Boolean).join(" ")||"–";
     const dob=x.date_of_birth?new Date(x.date_of_birth+"T12:00:00").toLocaleDateString("de-DE"):"–";
     let action="";
-    if(role==="master") action='<small class="account-protected">Master-Entzug nur im Vier-Augen-Verfahren</small>';
+    if(role==="master") action=masterSuccessionControls(x);
     else {
       action += role==="user"?`<button class="mini-action" data-grant-orga="${esc(x.id)}">ZUM ORGA-TEAM ERNENNEN</button>`:`<button class="mini-action" data-grant-master="${esc(x.id)}">ZUM MASTER-ADMIN ERNENNEN</button><button class="mini-action danger-lite" data-revoke-orga="${esc(x.id)}">ORGA-RECHTE ENTZIEHEN</button>`;
       action += `<button class="mini-action" data-toggle-lock="${esc(x.id)}">${x.account_locked?"KONTO ENTSPERREN":"KONTO SPERREN"}</button><button class="mini-action danger-lite" data-delete-account="${esc(x.id)}">KONTO LÖSCHEN</button>`;
@@ -881,6 +916,8 @@ function renderMasterAccounts(){
   list.querySelectorAll("[data-revoke-orga]").forEach(b=>b.onclick=()=>confirmOrgaRevoke(b.dataset.revokeOrga));
   list.querySelectorAll("[data-toggle-lock]").forEach(b=>b.onclick=()=>confirmAccountLock(b.dataset.toggleLock));
   list.querySelectorAll("[data-delete-account]").forEach(b=>b.onclick=()=>confirmAccountDelete(b.dataset.deleteAccount));
+  list.querySelectorAll("[data-master-request]").forEach(b=>b.onclick=()=>confirmMasterSuccession(b.dataset.masterRequest,null));
+  list.querySelectorAll("[data-master-approve]").forEach(b=>b.onclick=()=>confirmMasterSuccession(b.dataset.masterTarget,b.dataset.masterApprove));
 }
 async function confirmOrgaRevoke(userId){
  const x=masterAccountRows.find(a=>a.id===userId); if(!x)return;
