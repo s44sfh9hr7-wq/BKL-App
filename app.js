@@ -1260,11 +1260,29 @@ let rulesData;
 function loadRulesData(){try{rulesData=JSON.parse(localStorage.getItem(RULES_KEY))||JSON.parse(JSON.stringify(defaultRulesData));}catch(e){rulesData=JSON.parse(JSON.stringify(defaultRulesData));}}
 function saveRulesData(){localStorage.setItem(RULES_KEY,JSON.stringify(rulesData));}
 function rulesMaster(){return demoRole==="master";}
+let rulesEditor=null, rulesOpenSeq=0, rulesSaving=false;
+function rulesCanEdit(){
+ return rulesMaster() && !!rulesEditor && rulesEditor.id===eventData?._dbId &&
+   rulesEditor.status!=="running" && (rulesEditor.explicit || !["completed","archived"].includes(rulesEditor.status));
+}
 async function openRulesAdmin(){
- await fetchRulesFromSupabase(eventData?._dbId, true);
- setTimeout(refreshSetupButtons,0);
- $("rulesAdminPanel").classList.remove("hidden");$("rulesRoleBadge").textContent=rulesMaster()?"MASTER":"ORGA";
- renderRulesAdmin();$("rulesAdminPanel").scrollIntoView({behavior:"smooth",block:"start"});
+ const id=eventData?._dbId, seq=++rulesOpenSeq;
+ if(!id||!window.bklSupabase)return;
+ try{
+  const {data,error}=await window.bklSupabase.from("bkl_event_state").select("id,app_data").eq("id",id).single();
+  if(seq!==rulesOpenSeq||id!==eventData?._dbId)return;
+  if(error)throw error;
+  const ev=dbEventToApp(data);
+  if(!ev||ev._dbId!==id)throw new Error("Veranstaltung nicht gefunden.");
+  const central=ev.rulesDocument;
+  rulesData={...JSON.parse(JSON.stringify(defaultRulesData)),...(Array.isArray(central?.rules)?central:{})};
+  rulesEditor={id,status:ev.status,explicit:localStorage.getItem(ADMIN_SELECTED_EVENT_KEY)===id};
+  $("rulesEventName").textContent=(ev.name||"BKL")+" · "+statusLabel(ev.status);
+  $("rulesEditNote").textContent=ev.status==="running"?"Regelwerk und Strafenkatalog sind bis zum Rennabschluss gesperrt.":
+    !rulesEditor.explicit&&["completed","archived"].includes(ev.status)?"Historischer BKL. Wähle die Veranstaltung unter „BKL wechseln“ ausdrücklich aus, wenn du ihren Katalog bearbeiten willst.":"";
+  $("rulesAdminPanel").classList.remove("hidden");$("rulesRoleBadge").textContent=rulesMaster()?"MASTER":"ORGA";
+  refreshSetupButtons();renderRulesAdmin();$("rulesAdminPanel").scrollIntoView({behavior:"smooth",block:"start"});
+ }catch(e){if(seq===rulesOpenSeq&&id===eventData?._dbId)showModal("Regelwerk nicht geladen",e.message,[{label:"OK"}]);}
 }
 function captureRulesEditorDraft(){
   document.querySelectorAll("[data-rule-index]").forEach(el=>{const i=Number(el.dataset.ruleIndex);if(rulesData.rules[i]!==undefined)rulesData.rules[i]=el.value;});
@@ -1273,47 +1291,49 @@ function captureRulesEditorDraft(){
 }
 function renderRulesAdmin(){
  $("rulesVersionLabel").textContent="V"+Number(rulesData.version).toFixed(1);$("rulesChangedLabel").textContent=rulesData.changed;
- const master=rulesMaster();
+ const master=rulesCanEdit();
  $("rulesEditorList").innerHTML=rulesData.rules.map((r,i)=>`<div class="rule-edit-row"><span>${i+1}</span><textarea data-rule-index="${i}" rows="2" ${master?"":"disabled"}>${escapeHtml(r)}</textarea>${master?`<button data-remove-rule="${i}" class="mini-action">ENTFERNEN</button>`:""}</div>`).join("");
  $("penaltyCatalogList").innerHTML=rulesData.penalties.map((p,i)=>`<div class="penalty-edit-row"><input data-penalty-name="${i}" value="${escapeHtml(p.name)}" ${master?"":"disabled"}><label><input data-penalty-min="${i}" type="number" min="0" step=".5" value="${escapeHtml(p.minutes)}" ${master?"":"disabled"}> Min.</label>${master?`<button data-remove-penalty="${i}" class="mini-action">ENTFERNEN</button>`:""}</div>`).join("");
- $("addRuleBtn").disabled=!master;$("saveRulesBtn").disabled=!master;$("addPenaltyBtn").disabled=!master;$("savePenaltiesBtn").disabled=!master;
- document.querySelectorAll("[data-remove-rule]").forEach(b=>b.onclick=()=>{captureRulesEditorDraft();rulesData.rules.splice(Number(b.dataset.removeRule),1);renderRulesAdmin();});
- document.querySelectorAll("[data-remove-penalty]").forEach(b=>b.onclick=()=>{captureRulesEditorDraft();rulesData.penalties.splice(Number(b.dataset.removePenalty),1);renderRulesAdmin();});
+ $("addRuleBtn").disabled=!master;$("saveRulesBtn").disabled=!master||rulesSaving;$("addPenaltyBtn").disabled=!master;$("savePenaltiesBtn").disabled=!master||rulesSaving;
+ document.querySelectorAll("[data-remove-rule]").forEach(b=>b.onclick=()=>{if(!rulesCanEdit()||rulesSaving)return;captureRulesEditorDraft();rulesData.rules.splice(Number(b.dataset.removeRule),1);renderRulesAdmin();});
+ document.querySelectorAll("[data-remove-penalty]").forEach(b=>b.onclick=()=>{if(!rulesCanEdit()||rulesSaving)return;captureRulesEditorDraft();rulesData.penalties.splice(Number(b.dataset.removePenalty),1);renderRulesAdmin();});
  renderPenaltyLog().catch(()=>{});
 }
-$("addRuleBtn")?.addEventListener("click",()=>{if(!rulesMaster())return;captureRulesEditorDraft();rulesData.rules.push("");renderRulesAdmin();});
+$("addRuleBtn")?.addEventListener("click",()=>{if(!rulesCanEdit()||rulesSaving)return;captureRulesEditorDraft();rulesData.rules.push("");renderRulesAdmin();});
 $("saveRulesBtn")?.addEventListener("click",async()=>{
- if(!rulesMaster()){showModal("Master-Rechte erforderlich","Nur Master-Admins dürfen das Regelwerk verändern.",[{label:"OK"}]);return;}
- if(!eventData?._dbId){showModal("Veranstaltung fehlt","Bitte zuerst einen BKL auswählen.",[{label:"OK"}]);return;}
+ if(!rulesCanEdit()||rulesSaving)return;
+ const editor=rulesEditor;
  captureRulesEditorDraft();
  const next={...rulesData,rules:rulesData.rules.map(x=>String(x).trim()).filter(Boolean),version:Number((Number(rulesData.version||1)+.1).toFixed(1)),changed:new Date().toLocaleString("de-DE")};
  if(!next.rules.length){showModal("Regelwerk leer","Bitte mindestens eine Regel eintragen.",[{label:"OK"}]);return;}
- const btn=$("saveRulesBtn");btn.disabled=true;btn.textContent="SPEICHERT …";
+ const btn=$("saveRulesBtn");rulesSaving=true;btn.disabled=true;$("savePenaltiesBtn").disabled=true;btn.textContent="SPEICHERT …";
  try{
   if(!window.bklSupabase)throw new Error("Supabase ist nicht verbunden.");
-  const {error}=await window.bklSupabase.rpc("bkl_rules_save",{p_event_id:eventData._dbId,p_rules:next});
+  const {error}=await window.bklSupabase.rpc("bkl_rules_save",{p_event_id:editor.id,p_rules:next});
   if(error)throw error;
-  rulesData=next;localStorage.setItem(RULES_KEY,JSON.stringify(rulesData));
+  if(rulesEditor!==editor||eventData?._dbId!==editor.id)return;
+  rulesSaving=false;rulesData=next;localStorage.setItem(RULES_KEY,JSON.stringify(rulesData));
   invalidateSetupStep("rules",["penalties"]);renderRulesAdmin();
   showModal("Regelwerk gespeichert",eventData?.type==="test"?"Das Testregelwerk ist für Orga und Master abrufbar.":`Regelwerk V${next.version.toFixed(1)} wurde für diesen BKL in Supabase gespeichert und ist öffentlich abrufbar.`,[{label:"OK"}]);
- }catch(e){showModal("Speichern fehlgeschlagen","Das Regelwerk wurde NICHT in Supabase gespeichert: "+e.message,[{label:"OK"}]);}
- finally{btn.disabled=false;btn.textContent="REGELWERK ALS NEUE VERSION SPEICHERN";}
+ }catch(e){if(rulesEditor===editor&&eventData?._dbId===editor.id)showModal("Speichern fehlgeschlagen",e.message,[{label:"OK"}]);}
+ finally{rulesSaving=false;btn.textContent="REGELWERK ALS NEUE VERSION SPEICHERN";btn.disabled=$("savePenaltiesBtn").disabled=!rulesCanEdit();}
 });
-$("addPenaltyBtn")?.addEventListener("click",()=>{if(!rulesMaster())return;captureRulesEditorDraft();rulesData.penalties.push({id:"p"+Date.now(),name:"",minutes:0});renderRulesAdmin();});
+$("addPenaltyBtn")?.addEventListener("click",()=>{if(!rulesCanEdit()||rulesSaving)return;captureRulesEditorDraft();rulesData.penalties.push({id:"p"+Date.now(),name:"",minutes:0});renderRulesAdmin();});
 
 $("savePenaltiesBtn")?.addEventListener("click",async()=>{
- if(!rulesMaster()||!eventData?._dbId)return;
+ if(!rulesCanEdit()||rulesSaving)return;
+ const editor=rulesEditor;
  captureRulesEditorDraft();
- const id=eventData._dbId,catalog=rulesData.penalties.map(p=>({id:p.id,name:String(p.name||"").trim(),minutes:Number(p.minutes)})).filter(p=>p.name);
- const btn=$("savePenaltiesBtn");btn.disabled=true;
+ const id=editor.id,catalog=rulesData.penalties.map(p=>({id:p.id,name:String(p.name||"").trim(),minutes:Number(p.minutes)})).filter(p=>p.name);
+ const btn=$("savePenaltiesBtn");rulesSaving=true;btn.disabled=true;$("saveRulesBtn").disabled=true;
  try{
   const {error}=await window.bklSupabase.rpc("bkl_penalty_catalog_save",{p_event_id:id,p_catalog:catalog});
   if(error)throw error;
-  if(eventData?._dbId!==id)return;
-  rulesData.penalties=catalog;saveRulesData();invalidateSetupStep("penalties");renderRulesAdmin();
+  if(rulesEditor!==editor||eventData?._dbId!==id)return;
+  rulesSaving=false;rulesData.penalties=catalog;saveRulesData();invalidateSetupStep("penalties");renderRulesAdmin();
   showModal("Strafenkatalog gespeichert","Die Katalogstrafen sind für diesen BKL zentral gespeichert.",[{label:"OK"}]);
- }catch(e){if(eventData?._dbId===id)showModal("Speichern nicht möglich",e.message,[{label:"OK"}]);}
- finally{btn.disabled=!rulesMaster();}
+ }catch(e){if(rulesEditor===editor&&eventData?._dbId===id)showModal("Speichern nicht möglich",e.message,[{label:"OK"}]);}
+ finally{rulesSaving=false;btn.disabled=$("saveRulesBtn").disabled=!rulesCanEdit();}
 });
 async function bklPenaltyRpc(eventId,action,args={}){
  const {data,error}=await window.bklSupabase.rpc("bkl_race_penalties",{p_event_id:eventId,p_action:action,...args});
@@ -1695,7 +1715,7 @@ async function loadSharedEventData(){
     const selectedId=localStorage.getItem(ADMIN_SELECTED_EVENT_KEY);
     const selected=isOrganizerRole()&&selectedId?visible.find(e=>e._dbId===selectedId):null;
     eventData=selected ||
-              (isOrganizerRole()?visible.find(e=>e.type==="test"):null) ||
+              (isOrganizerRole()?visible.find(e=>e.type==="test"&&!["completed","archived"].includes(e.status)):null) ||
               publicEvent() ||
               visible[0] || null;
     // Einmalige Übernahme eines noch lokal gespeicherten V0.9.4/0.9.5-Entwurfs.
@@ -1835,6 +1855,7 @@ function jumpToPanel(panel){
 }
 function jumpToOpenAdminModule(){requestAnimationFrame(()=>requestAnimationFrame(()=>{const p=[...document.querySelectorAll(".admin-workspace")].find(x=>!x.classList.contains("hidden"));if(p)p.scrollIntoView({behavior:"smooth",block:"start"});}));}
 function closeAdminPanels(){
+  rulesOpenSeq++;rulesEditor=null;
   $("adminWorkspace")?.classList.add("hidden");
   $("eventAdminPanel")?.classList.add("hidden");
   $("teamAdminPanel")?.classList.add("hidden");
