@@ -133,3 +133,20 @@
 .bkl-account-icon { position:relative; }
 .bkl-invite-dot { position:absolute; right:-5px; top:-1px; width:10px; height:10px; border:2px solid #151515; border-radius:50%; background:#ff9700; }
 .bkl-sr-only { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+
+/* Personal registration status in the BKL palette. */
+#bklRegistrationEventChoice[hidden],#bklRegistrationFacts[hidden],#bklRegistrationNext[hidden] {display:none!important;}
+.bkl-registration-choice {display:grid;gap:6px;margin:0 0 12px;color:#fff;font-weight:700;}
+#bklRegistrationEvent {width:100%;max-width:100%;min-height:44px;padding:8px 10px;border:1px solid #6f512a;background:#171717;color:#fff;font-size:16px;border-radius:8px;}
+.bkl-registration-status {padding:clamp(16px,5vw,25px);border:1px solid #5b4330;border-top:3px solid #ff9700;border-radius:11px;background:#111;color:#fff;}
+#bklRegistrationHeadline {font-size:clamp(22px,6vw,29px);line-height:1.15;margin:0 0 10px;overflow-wrap:anywhere;}
+.bkl-registration-status[data-tone="pending"] #bklRegistrationHeadline {color:#ffae42;}
+.bkl-registration-status[data-tone="alert"] #bklRegistrationHeadline {color:#ffad88;}
+.bkl-registration-status[data-tone="ok"] #bklRegistrationHeadline {color:#fff;}
+#bklRegistrationDetail {margin:0;color:#ddd;line-height:1.5;}
+#bklRegistrationFacts {display:grid;gap:9px;margin:16px 0;}
+#bklRegistrationFacts div {border-top:1px solid #39322a;padding-top:8px;}
+#bklRegistrationFacts dt {color:#ccc;font-size:13px;}
+#bklRegistrationFacts dd {margin:3px 0 0;overflow-wrap:anywhere;}
+.bkl-registration-actions {display:grid;gap:8px;margin-top:16px;}
+#bklRegistrationTileStatus {color:#ffad42;}

@@ -98,6 +98,7 @@ function showPage(page){
   if(page === "account") target = $("accountPage");
   if(page === "live") target = $("publicLivePage");
   if(page === "profile-data") target = $("profileDataPage");
+  if(page === "my-registration") target = $("bklMyRegistrationPage");
   if(page === "participation") target = $("participationPage");
   if(page === "team") target = $("teamPage");
   if(page === "register") target = $("registerPage");
@@ -175,7 +176,7 @@ document.addEventListener("click",(e)=>{
   if(page==="home"){ showPage("home"); return; }
   if(page==="events"){ showPage("events"); return; }
   if(page==="current-event"){ showPage("current-event"); return; }
-  if(page==="account"){ showPage("account"); void refreshBklTeamNotices(); return; }
+  if(page==="account"){ showPage("account"); void refreshBklTeamNotices(); void window.bklMyRegistration?.refreshTile(); return; }
   if(page==="register"){ showPage("register"); return; }
   if(page==="forgot-password"){ $("recoveryEmail").value=$("loginEmail")?.value?.trim()||""; showPage("forgot-password"); return; }
   if(page==="admin"){
@@ -285,6 +286,12 @@ document.addEventListener("click",(e)=>{
     return;
   }
 
+  if(page==="my-registration") {
+    if(!demoLoggedIn||!currentAuthUser){showPage("account");return;}
+    showPage("my-registration");
+    void window.bklMyRegistration?.open();
+    return;
+  }
   if(page==="participant-submit") { submitParticipantRegistration(); return; }
   if(page==="live"){ openPublicLive(); return; }
   if(page==="profile-data"){ openPersonalProfile(); return; }
@@ -363,6 +370,7 @@ async function syncAuthState(){
   currentAuthUser=session?.user||null;
   demoLoggedIn=!!currentAuthUser;
   renderBklTeamNotices();
+  window.bklMyRegistration?.sessionChanged();
   if(demoLoggedIn) await loadOwnProfile(); else {currentProfile=null;demoRole="user";demoHasTeam=false;demoParticipantEligible=true;}
   if(demoLoggedIn && currentProfile?.account_locked){
     const reason=currentProfile?.lock_reason||"Dieses Konto wurde durch einen Master-Admin gesperrt.";
@@ -375,7 +383,7 @@ async function syncAuthState(){
   if(typeof loadMap==="function") loadMap();
   const identity=$("accountIdentity");
   if(identity) identity.textContent=currentProfile?.alias ? `${currentProfile.alias} · ${currentAuthUser.email||""}` : (currentAuthUser?.email||"");
-  renderAccountState(); renderTeamState(); renderRoleState(); renderAdminRole(); renderPublicEventUI(); if(demoLoggedIn&&!isOrganizerRole())void refreshRealTeam();else void refreshBklTeamNotices(); await handleIncomingQr(); await resumePendingBklScan();
+  renderAccountState(); renderTeamState(); renderRoleState(); renderAdminRole(); renderPublicEventUI(); if(demoLoggedIn&&!isOrganizerRole())void refreshRealTeam();else void refreshBklTeamNotices(); void window.bklMyRegistration?.refreshTile(); await handleIncomingQr(); await resumePendingBklScan();
 }
 
 function renderAccountState(){
@@ -2652,6 +2660,7 @@ window.addEventListener("load", async()=>{
   window.bklSupabase.auth.onAuthStateChange(async(event,session)=>{
     currentAuthUser=session?.user||null; demoLoggedIn=!!currentAuthUser;
     renderBklTeamNotices();
+    window.bklMyRegistration?.sessionChanged();
     if(event==="PASSWORD_RECOVERY"){showPage("password-recovery");return;}
     if(demoLoggedIn){await loadOwnProfile();await ensureProfileAfterLogin();}
     await syncAuthState();
@@ -2874,7 +2883,8 @@ async function submitParticipantRegistration(){
   const ev=bklRegistrationEvent();
   const {data,error}=await window.bklSupabase.rpc('bkl_participant_register',{p_event_id:ev._dbId,p_terms:true,p_rules:true,p_risks:true,p_accuracy:true,p_photo:check[4].checked});
   if(error)throw error;
-  showModal("Anmeldung gespeichert","Deine persönlichen Bestätigungen wurden gespeichert. Du benötigst zusätzlich ein Team und die administrative Freigabe.",[{label:"ZU MEINEM TEAM",action:()=>{modal.close();showPage('team');refreshRealTeam();}},{label:"OK"}]);
+  void window.bklMyRegistration?.refreshTile();
+  showModal("Anmeldung gespeichert","Deine persönlichen Bestätigungen wurden gespeichert. Ob deine Teilnahme schon bestätigt ist, siehst du unter „Meine Anmeldung“.",[{label:"ZU MEINEM TEAM",action:()=>{modal.close();showPage('team');refreshRealTeam();}},{label:"OK"}]);
  }catch(e){showModal("Anmeldung nicht gespeichert",e.message,[{label:"OK"}]);}
 }
 function openBklTeamInput({title,label,hint,placeholder,submit,busyLabel,validate,run,onSuccess,singleToken=false}){

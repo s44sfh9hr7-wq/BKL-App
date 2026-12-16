@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png" />
   <link rel="stylesheet" href="styles.css" />
-  <link rel="stylesheet" href="team-dialog.css?v=2" />
+  <link rel="stylesheet" href="team-dialog.css?v=3" />
 </head>
 <body>
   <header class="topbar">
@@ -266,7 +266,7 @@
         <div class="account-actions-grid">
           <button id="participateAccountBtn" data-page="participation"><span>🍺</span><b>AM BKL TEILNEHMEN</b><small id="participateAccountHint">Team gründen oder beitreten</small></button>
           <button id="myTeamAccountBtn" data-page="team"><span>👥</span><b>MEIN TEAM</b><small>Teamstatus & Mitglieder</small></button>
-          <button data-page="my-registration"><span>📝</span><b>MEINE ANMELDUNG</b><small>Status & Zustimmungen</small></button>
+          <button data-page="my-registration"><span>📝</span><b>MEINE ANMELDUNG</b><small id="bklRegistrationTileStatus">Teilnahmestatus ansehen</small></button>
           <button data-page="profile-data"><span>⚙️</span><b>PERSÖNLICHE DATEN</b><small>Konto verwalten</small></button>
         </div>
         <section id="accountAdminEntry" class="admin-entry-block hidden">
@@ -296,6 +296,33 @@
         <button class="participation-card participation-card-wide" onclick="bklFindTeams()"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg><h3>TEAM SUCHEN</h3><p>Suche ein freigegebenes Team nach Namen und sende dem Teamkapitän eine Beitrittsanfrage.</p><strong>TEAM SUCHEN →</strong></button>
       </div>
       <div class="participation-note"><b>WICHTIG</b><p>Ein BKL-Konto allein macht dich noch nicht zum Teilnehmer. Erst nach Teambeitritt und vollständiger persönlicher Anmeldung wird dein Teilnehmerstatus aktiv.</p></div>
+    </section>
+  </main>
+
+  <main id="bklMyRegistrationPage" class="page">
+    <section class="account-page-head">
+      <span class="eyebrow">Bierkistenlauf Polch</span>
+      <h1>Meine Anmeldung</h1>
+      <p>Hier siehst du deine persönlichen Bestätigungen und den Stand deiner Teilnahme.</p>
+    </section>
+    <section class="participation-container">
+      <div class="bkl-registration-choice" id="bklRegistrationEventChoice" hidden>
+        <label for="bklRegistrationEvent">Veranstaltung</label>
+        <select id="bklRegistrationEvent"></select>
+      </div>
+      <section id="bklRegistrationResult" class="bkl-registration-status" aria-live="polite">
+        <h2 id="bklRegistrationHeadline">Status wird geladen …</h2>
+        <p id="bklRegistrationDetail"></p>
+        <dl id="bklRegistrationFacts" hidden>
+          <div><dt>Team</dt><dd id="bklRegistrationTeam"></dd></div>
+          <div><dt>Persönliche Bestätigungen</dt><dd id="bklRegistrationConsents"></dd></div>
+        </dl>
+        <div class="bkl-registration-actions">
+          <button id="bklRegistrationNext" type="button" class="btn btn-orange full-btn" hidden></button>
+          <button id="bklRegistrationReload" type="button" class="btn btn-outline full-btn">STATUS AKTUALISIEREN</button>
+          <button type="button" class="btn btn-outline full-btn" data-page="account">ZUM KONTO</button>
+        </div>
+      </section>
     </section>
   </main>
 
@@ -715,7 +742,8 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./assets/bkl-qr-core.js"></script>
 <script src="./supabase-config.js"></script>
-<script src="app.js?v=team-notices-1"></script>
+<script src="app.js?v=my-registration-1"></script>
+<script src="registration-status.js?v=1"></script>
 <script src="race-v0987.js?v=race-close-1"></script>
 <script src="sponsors-v0989.js"></script>
 <script src="results-v0990.js?v=bkl-archive-2026-rank-1"></script>
