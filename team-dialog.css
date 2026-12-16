@@ -150,3 +150,9 @@
 #bklRegistrationFacts dd {margin:3px 0 0;overflow-wrap:anywhere;}
 .bkl-registration-actions {display:grid;gap:8px;margin-top:16px;}
 #bklRegistrationTileStatus {color:#ffad42;}
+
+.bkl-own-team-exit {border-top:1px solid #49382c;margin-top:18px;padding-top:12px;}
+.bkl-own-team-exit h3 {margin:0 0 7px;font-size:15px;color:#fff;}
+.bkl-own-team-exit p {color:#ccc;line-height:1.45;margin:0;}
+.bkl-own-team-exit .bkl-team-exit-btn {color:#ffb88a;border-color:#805035;min-height:44px;}
+.bkl-own-team-exit .bkl-team-exit-btn:focus-visible {outline:2px solid #ff9700;outline-offset:2px;}
