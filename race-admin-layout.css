@@ -1,0 +1,61 @@
+/* The race desk settings and the start button are deliberately separated. */
+#race987 .r987-heading { margin:0 0 18px; }
+#race987 .r987-heading h3 { margin:0 0 8px; }
+#race987 .r987-note { margin:0; color:#bdbdbd; line-height:1.45; }
+#race987 .r987-settings {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:end;
+  gap:12px 16px;
+  padding:15px;
+  border:1px solid #3b342b;
+  border-radius:9px;
+  background:#161616;
+}
+#race987 .r987-mode-field { display:grid; gap:7px; flex:2 1 190px; min-width:0; }
+#race987 .r987-mode-field label { color:#eee; font-size:14px; font-weight:750; }
+#race987 #r987mode {
+  width:100%;
+  min-width:0;
+  box-sizing:border-box;
+  min-height:46px;
+  padding:9px 10px;
+  border:1px solid #666;
+  border-radius:7px;
+  color:#fff;
+  background:#202020;
+  color-scheme:dark;
+  font:inherit;
+  font-size:16px;
+}
+#race987 #r987reload {
+  min-height:46px;
+  flex:1 1 170px;
+  margin:0;
+  white-space:normal;
+}
+#race987 .r987-start-note {
+  margin:13px 0 0;
+  padding:10px 12px;
+  border-left:3px solid #d98419;
+  color:#ddd;
+  background:#1b160f;
+  line-height:1.45;
+}
+#race987 .r987-start-area {
+  margin:20px 0 0;
+  padding:16px 0 0;
+  border-top:1px solid #5a452d;
+}
+#race987 .r987-start-area h4 { margin:0 0 10px; color:#ffad42; font-size:13px; letter-spacing:.08em; }
+#race987 #r987mass { min-height:52px; width:100%; margin:0; }
+#race987 #r987mode:focus-visible,#race987 #r987reload:focus-visible,#race987 #r987mass:focus-visible {
+  outline:2px solid #ff9700;
+  outline-offset:2px;
+}
+#race987 .r987-teams-heading { margin:24px 0 12px; }
+#race987 .r987-team-list { display:grid; gap:10px; }
+#race987 .r987-start-area .finish-card+.finish-card { margin-top:10px; }
+@media (min-width:720px) {
+  #race987 #r987mass { width:auto; min-width:220px; }
+}
