@@ -1810,8 +1810,15 @@ function syncEventOverview(){
   renderPublicEventUI();
   applyEventRouteMap();
 }
-function fillEventForm(){
-  const d=eventData||defaultEventData;
+let eventFormTarget=null;
+const freshEventForm=()=>({...defaultEventData,_dbId:null,status:"draft",name:"",shortName:"BKL",date:"",startTime:"14:00",historicalEntry:false});
+function fillEventForm(source=eventData){
+  const selected=source?._dbId && localStorage.getItem(ADMIN_SELECTED_EVENT_KEY)===source._dbId;
+  const d=selected?source:freshEventForm();
+  eventFormTarget={...d};
+  if($("eventEditorHeading"))$("eventEditorHeading").textContent=selected?`${d.name||"VERANSTALTUNG"} BEARBEITEN`:"NEUEN BKL ANLEGEN";
+  if($("eventSaveBtn")&&!$("eventSaveBtn").disabled)$("eventSaveBtn").textContent=selected?"ÄNDERUNGEN SPEICHERN":"NEUEN BKL ANLEGEN";
+  if($("completeEventBtn"))$("completeEventBtn").classList.toggle("hidden",!selected);
   const vals={evType:d.type,evName:d.name,evShortName:d.shortName,
     evDate:d.date,evStartTime:d.startTime,evLocation:d.location,evNavTarget:d.navTarget||"",evDistance:d.distance,
     evRegOpen:d.regOpen,evRegClose:d.regClose,evTeamLimit:d.teamLimit,evMinAge:d.minAge,
@@ -1821,13 +1828,16 @@ function fillEventForm(){
   if($("evPayPaypal")) $("evPayPaypal").checked=!!d.payPaypal;
   if($("eventStatusDisplay")) $("eventStatusDisplay").textContent=statusLabel(d.status||"draft");
   syncManualRegistrationControl();
-  if($("evHistorical"))$("evHistorical").checked=!!d.historicalEntry||d.status==="completed";
+  if($("evHistorical")){
+    $("evHistorical").checked=!!d.historicalEntry||d.status==="completed";
+    $("evHistorical").disabled=!!selected;
+  }
   updatePaymentReference();
   $("eventUnsavedBadge")?.classList.add("hidden");
 }
 function readEventForm(){
   return {
-    type:$("evType").value,status:(eventData?.status||"draft"),name:$("evName").value.trim(),shortName:$("evShortName").value.trim(),
+    type:$("evType").value,status:(eventFormTarget?.status||"draft"),name:$("evName").value.trim(),shortName:$("evShortName").value.trim(),
     date:$("evDate").value,startTime:$("evStartTime").value,location:$("evLocation").value.trim(),navTarget:$("evNavTarget")?.value.trim()||"",distance:$("evDistance").value,
     regOpen:$("evRegOpen").value,regClose:$("evRegClose").value,teamLimit:Number($("evTeamLimit").value),
     minAge:Number($("evMinAge").value),fee:Number($("evFee").value),feeMode:$("evFeeMode").value,
@@ -1872,7 +1882,6 @@ function openEventAdmin(){
   $("adminWorkspace")?.classList.add("hidden");
   $("eventAdminPanel")?.classList.remove("hidden");
   fillEventForm();
-  if($("eventEditorHeading")) $("eventEditorHeading").textContent=eventData ? `${eventData.name||"VERANSTALTUNG"} BEARBEITEN` : "KEINE VERANSTALTUNG – NEUEN BKL ANLEGEN";
   const master=demoRole==="master";
   if($("newEventBtn")) $("newEventBtn").disabled=!master;
   if($("deleteEventBtn")) $("deleteEventBtn").disabled=!master;
@@ -1881,7 +1890,7 @@ function openEventAdmin(){
 function syncManualRegistrationControl(){
   const btn=$("manualRegistrationBtn");
   if(!btn)return;
-  const ev=eventData;
+  const ev=eventFormTarget?._dbId===eventData?._dbId?eventData:null;
   const visible=demoRole==="master" && !!ev?._dbId && ev.type==="regular" &&
     ["published","registration-open","registration-closed"].includes(ev.status);
   btn.classList.toggle("hidden",!visible);
@@ -1929,22 +1938,29 @@ $("manualRegistrationBtn")?.addEventListener("click",()=>{
     }}]);
 });
 document.querySelectorAll("#eventAdminPanel input,#eventAdminPanel select,#eventAdminPanel textarea").forEach(el=>el.addEventListener("input",markEventDirty));
-$("eventResetBtn")?.addEventListener("click",()=>fillEventForm());
+$("eventResetBtn")?.addEventListener("click",()=>fillEventForm(eventFormTarget?._dbId===eventData?._dbId?eventData:eventFormTarget));
 $("eventSaveBtn")?.addEventListener("click",async()=>{
+  const btn=$("eventSaveBtn"), target=eventFormTarget;
+  if(btn.disabled||demoRole!=="master"||!target)return;
+  if(target._dbId&&(target._dbId!==eventData?._dbId||target._dbId!==localStorage.getItem(ADMIN_SELECTED_EVENT_KEY))){
+    showModal("BKL nicht mehr ausgewählt","Nichts wurde gespeichert. Wähle den BKL in der Veranstaltungsübersicht erneut aus.",[{label:"OK"}]);return;
+  }
   const next=readEventForm(), error=validateEventForm(next);
   if(error){ showModal("Speichern nicht möglich",error,[{label:"OK"}]); return; }
-  const important=!eventData || next.date!==eventData.date || next.startTime!==eventData.startTime || next.location!==eventData.location;
-  if(eventData?._dbId){
-    next._dbId=eventData._dbId;
+  const important=!target._dbId || next.date!==target.date || next.startTime!==target.startTime || next.location!==target.location;
+  if(target._dbId){
+    next._dbId=target._dbId;
     next.setupProgress={...(eventData.setupProgress||{})};
-    if(eventData.status==="draft") next.status="draft";
+    next.status=eventData.status;
+    if(next.historicalEntry!==!!(target.historicalEntry||target.status==="completed")){
+      showModal("Chronikstatus nicht geändert","Das Feld für historische Einträge gilt nur beim Anlegen eines BKL. Ein Rennen wird über die Rennsteuerung abgeschlossen.",[{label:"OK"}]);return;
+    }
   }else{
     next.status=next.historicalEntry?"completed":"draft";
     next.setupProgress=next.historicalEntry?{event:true}:{};
     if(next.type==="test"&&!next.historicalEntry)next.checkpointConfig=freshEventCheckpointConfig();
   }
-  if(next.historicalEntry)next.status="completed";
-  const btn=$("eventSaveBtn"); btn.disabled=true; const old=btn.textContent; btn.textContent="SPEICHERT …";
+  btn.disabled=true; const old=btn.textContent; btn.textContent="SPEICHERT …";
   try{
     next.setupProgress={...(next.setupProgress||{}),event:true};
     await saveSharedEventData(next,{preserveSetup:true});
@@ -1957,13 +1973,15 @@ $("eventSaveBtn")?.addEventListener("click",async()=>{
     showModal("Veranstaltung gespeichert",important ? "Die Veranstaltung wurde zentral in Supabase gespeichert. Browser, Web-App und andere berechtigte Geräte verwenden jetzt denselben Datenstand." : "Die Änderungen wurden zentral gespeichert.",[{label:"OK"}]);
   }catch(e){
     showModal("Speichern nicht möglich","Supabase hat das Speichern abgelehnt: "+e.message,[{label:"OK"}]);
-  }finally{btn.disabled=false;btn.textContent=old;}
+  }finally{btn.disabled=false;btn.textContent=eventFormTarget?._dbId?"ÄNDERUNGEN SPEICHERN":old;}
 });
-$("completeEventBtn")?.addEventListener("click",()=>window.closeBklRaceWithResults?.(eventData?._dbId));
+$("completeEventBtn")?.addEventListener("click",()=>{
+  const id=eventFormTarget?._dbId;if(id&&id===eventData?._dbId)window.closeBklRaceWithResults?.(id);
+});
 $("newEventBtn")?.addEventListener("click",()=>{
   if(demoRole!=="master"){ showModal("Master-Rechte erforderlich","Nur Master-Admins dürfen einen neuen BKL anlegen.",[{label:"OK"}]); return; }
-  eventData={...defaultEventData,status:"draft",name:"Neuer BKL",shortName:"BKL",date:"",startTime:"14:00"};
-  fillEventForm();
+  if($("eventSaveBtn")?.disabled)return;
+  fillEventForm(null);
   showModal("Neuer BKL – Entwurf","Ein neuer Veranstaltungsentwurf wurde im Editor vorbereitet. Er wird erst nach dem Speichern übernommen.",[{label:"OK"}]);
 });
 async function openDeleteEventSelection(){
