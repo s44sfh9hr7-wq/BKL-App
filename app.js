@@ -175,7 +175,7 @@ document.addEventListener("click",(e)=>{
   if(page==="home"){ showPage("home"); return; }
   if(page==="events"){ showPage("events"); return; }
   if(page==="current-event"){ showPage("current-event"); return; }
-  if(page==="account"){ showPage("account"); return; }
+  if(page==="account"){ showPage("account"); void refreshBklTeamNotices(); return; }
   if(page==="register"){ showPage("register"); return; }
   if(page==="forgot-password"){ $("recoveryEmail").value=$("loginEmail")?.value?.trim()||""; showPage("forgot-password"); return; }
   if(page==="admin"){
@@ -223,7 +223,7 @@ document.addEventListener("click",(e)=>{
         [{label:"OK"}]);
     } else {
       showPage("participation");
-      refreshRealTeam();
+      void refreshBklTeamNotices();
     }
     return;
   }
@@ -243,6 +243,7 @@ document.addEventListener("click",(e)=>{
       return;
     }
     showPage("participation");
+    void refreshBklTeamNotices();
     return;
   }
 
@@ -361,18 +362,20 @@ async function syncAuthState(){
   const {data:{session}}=await window.bklSupabase.auth.getSession();
   currentAuthUser=session?.user||null;
   demoLoggedIn=!!currentAuthUser;
+  renderBklTeamNotices();
   if(demoLoggedIn) await loadOwnProfile(); else {currentProfile=null;demoRole="user";demoHasTeam=false;demoParticipantEligible=true;}
   if(demoLoggedIn && currentProfile?.account_locked){
     const reason=currentProfile?.lock_reason||"Dieses Konto wurde durch einen Master-Admin gesperrt.";
     await window.bklSupabase.auth.signOut();
     currentAuthUser=null; currentProfile=null; demoLoggedIn=false; demoRole="user";
+    renderBklTeamNotices();
     showModal("Konto gesperrt",reason,[{label:"OK"}]);
   }
   await loadSharedEventData();
   if(typeof loadMap==="function") loadMap();
   const identity=$("accountIdentity");
   if(identity) identity.textContent=currentProfile?.alias ? `${currentProfile.alias} · ${currentAuthUser.email||""}` : (currentAuthUser?.email||"");
-  renderAccountState(); renderTeamState(); renderRoleState(); renderAdminRole(); renderPublicEventUI(); if(demoLoggedIn&&!isOrganizerRole()) refreshRealTeam(); await handleIncomingQr(); await resumePendingBklScan();
+  renderAccountState(); renderTeamState(); renderRoleState(); renderAdminRole(); renderPublicEventUI(); if(demoLoggedIn&&!isOrganizerRole())void refreshRealTeam();else void refreshBklTeamNotices(); await handleIncomingQr(); await resumePendingBklScan();
 }
 
 function renderAccountState(){
@@ -2648,6 +2651,7 @@ window.addEventListener("load", async()=>{
   await syncAuthState();
   window.bklSupabase.auth.onAuthStateChange(async(event,session)=>{
     currentAuthUser=session?.user||null; demoLoggedIn=!!currentAuthUser;
+    renderBklTeamNotices();
     if(event==="PASSWORD_RECOVERY"){showPage("password-recovery");return;}
     if(demoLoggedIn){await loadOwnProfile();await ensureProfileAfterLogin();}
     await syncAuthState();
@@ -2672,6 +2676,129 @@ $("adminNewEventTop")?.addEventListener("click",()=>{$("newEventBtn")?.click();s
 
 // V0.10.0.0.1 – Teilnehmer-/Teamverwaltung über serverseitig geschützte RPCs.
 let bklTeamCurrent=null;
+let regularTeamNotice=null, rehearsalTeamNotices=[], teamOverviewVersion=0, rehearsalNoticeVersion=0;
+let teamNoticePoll=null, lastInviteNoticeKey="";
+const bklNoticeEventStatus=new Set(["published","registration-open","registration-closed","running"]);
+function currentRehearsalNoticeEvents(){
+ return (window.BKL_EVENT_CACHE||[]).filter(e=>e?._dbId&&e.type==="test"&&bklNoticeEventStatus.has(e.status));
+}
+function regularTeamForNotice(){
+ if(!demoLoggedIn||!currentAuthUser||isOrganizerRole()||!demoParticipantEligible)return null;
+ return regularTeamNotice?.userId===currentAuthUser.id&&regularTeamNotice.eventId===publicEvent()?._dbId?regularTeamNotice:null;
+}
+function currentBklTeamInvitations(){
+ if(!demoLoggedIn||!currentAuthUser)return [];
+ const regular=regularTeamForNotice();
+ if(regular?.team?.membership_status==="invited"&&regular.team.status==="forming"){
+  return [{userId:regular.userId,eventId:regular.eventId,team:regular.team,isTest:false}];
+ }
+ if(!isOrganizerRole())return [];
+ const currentEvents=new Set(currentRehearsalNoticeEvents().map(ev=>ev._dbId));
+ return rehearsalTeamNotices.filter(r=>r.userId===currentAuthUser.id&&currentEvents.has(r.eventId));
+}
+function renderBklTeamNotices(){
+ const regular=regularTeamForNotice(), team=regular?.team;
+ const own=$("bklOwnTeamCard");
+ if(own){
+  const show=!!team?.id&&team.membership_status==="active"&&team.status!=="withdrawn";
+  own.hidden=!show;
+  $("bklOwnTeamCardName").textContent=show?team.name||"Dein Team":"";
+ }
+ const invitations=currentBklTeamInvitations();
+ for(const [id,items] of [["bklAccountInvitations",invitations],["bklParticipationInvitations",invitations.filter(r=>!r.isTest)]]){
+  const host=$(id);if(!host)continue;
+  const key=JSON.stringify(items.map(r=>[r.userId,r.eventId,r.team.id,r.team.name,r.eventName]));
+  if(host.dataset.invitesKey===key)continue;
+  host.dataset.invitesKey=key;
+  host.hidden=!items.length;
+  host.replaceChildren(...items.map(r=>{
+   const button=document.createElement("button");
+   button.type="button";button.className="bkl-invite-card";
+   const title=document.createElement("span");title.className="bkl-team-kicker";
+   title.textContent=r.isTest?"Teameinladung · Probelauf":"Teameinladung";
+   const name=document.createElement("span");name.className="bkl-team-card-name";
+   name.textContent=r.team.name||"Ein Team hat dich eingeladen";
+   const action=document.createElement("strong");action.textContent="Einladung annehmen →";
+   button.append(title,name);
+   if(r.eventName){
+    const event=document.createElement("span");event.textContent=r.eventName;button.append(event);
+   }
+   button.append(action);
+   button.onclick=()=>openBklInvitationConfirmation(r);
+   return button;
+  }));
+ }
+ if($("bklInviteDot"))$("bklInviteDot").hidden=!invitations.length;
+ if($("bklBottomAccount"))$("bklBottomAccount").setAttribute("aria-label",invitations.length?"Konto, offene Teameinladung":"Konto");
+ const key=invitations.map(r=>r.userId+":"+r.eventId+":"+r.team.id).join("|");
+ if(key!==lastInviteNoticeKey){
+  lastInviteNoticeKey=key;
+  if($("bklInviteAnnouncement"))$("bklInviteAnnouncement").textContent=key?"Du hast eine offene Teameinladung. Du findest sie unter Konto.":"";
+ }
+}
+function openBklInvitationConfirmation(invite){
+ const stillCurrent=()=>currentBklTeamInvitations().some(r=>r.userId===invite.userId&&r.eventId===invite.eventId&&r.team.id===invite.team.id);
+ if(!stillCurrent()){void refreshBklTeamNotices();return;}
+ let busy=false;
+ showModal("Teameinladung","Möchtest du die Einladung von „"+(invite.team.name||"Dein Team")+"“ annehmen?",[
+  {label:"EINLADUNG ANNEHMEN",action:async()=>{
+   if(busy||!stillCurrent())return;
+   busy=true;
+   const actions=$("modalActions"),submit=actions.querySelector("button");
+   if(submit){submit.disabled=true;submit.textContent="WIRD ANGENOMMEN …";}
+   const message=$("modalText");
+   try{
+    const {data,error}=await window.bklSupabase.rpc("bkl_team_action",{p_event_id:invite.eventId,p_action:"accept_invitation",p_team_id:invite.team.id});
+    if(error)throw error;
+    if(currentAuthUser?.id!==invite.userId)return;
+    if(invite.isTest)rehearsalTeamNotices=rehearsalTeamNotices.filter(r=>r.eventId!==invite.eventId||r.team.id!==invite.team.id);
+    else if(regularTeamNotice?.team?.id===invite.team.id)regularTeamNotice=null;
+    renderBklTeamNotices();
+    if(modal.open&&actions.contains(submit)){
+     if(invite.isTest)showModal("Einladung angenommen",data?.message||"Du bist jetzt im Testteam.",[{label:"OK"}]);
+     else {modal.close();showPage("team");}
+    }
+    if(invite.isTest)await refreshRehearsalTeamNotices();else await refreshRealTeam();
+   }catch(e){
+    if(modal.open&&actions.contains(submit)){
+     message.textContent=e?.message||"Die Einladung konnte nicht angenommen werden.";
+     submit.disabled=false;submit.textContent="ERNEUT VERSUCHEN";
+    }
+    void refreshBklTeamNotices();
+   }finally{busy=false;}
+  }},
+  {label:"ABBRECHEN"}
+ ]);
+}
+async function refreshRehearsalTeamNotices(){
+ const request=++rehearsalNoticeVersion,userId=currentAuthUser?.id;
+ if(!userId||!isOrganizerRole()||!window.bklSupabase){rehearsalTeamNotices=[];renderBklTeamNotices();return;}
+ const results=await Promise.all(currentRehearsalNoticeEvents().map(async ev=>{
+  try{
+   const {data,error}=await window.bklSupabase.rpc("bkl_my_team_overview",{p_event_id:ev._dbId});
+   if(error)return rehearsalTeamNotices.find(r=>r.userId===userId&&r.eventId===ev._dbId)||null;
+   const team=data?.team;
+   return team?.membership_status==="invited"&&team.status==="forming"?{userId,eventId:ev._dbId,eventName:ev.name,team,isTest:true}:null;
+  }catch{return rehearsalTeamNotices.find(r=>r.userId===userId&&r.eventId===ev._dbId)||null;}
+ }));
+ if(request!==rehearsalNoticeVersion||userId!==currentAuthUser?.id||!isOrganizerRole())return;
+ rehearsalTeamNotices=results.filter(Boolean);
+ renderBklTeamNotices();
+}
+function refreshBklTeamNotices(){
+ renderBklTeamNotices();
+ const userId=currentAuthUser?.id;
+ if(!demoLoggedIn||!userId)return Promise.resolve();
+ const scope=isOrganizerRole()?"rehearsal":publicEvent()?._dbId;
+ if(teamNoticePoll?.userId===userId&&teamNoticePoll.scope===scope)return teamNoticePoll.promise;
+ const request={userId,scope};
+ teamNoticePoll=request;
+ request.promise=(isOrganizerRole()?refreshRehearsalTeamNotices():refreshRealTeam({noticeOnly:true}))
+  .finally(()=>{if(teamNoticePoll===request)teamNoticePoll=null;});
+ return request.promise;
+}
+setInterval(()=>{if(!document.hidden)void refreshBklTeamNotices();},30000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)void refreshBklTeamNotices();});
 function bklRegistrationEvent(){
  const ev=publicEvent();
  if(!ev?._dbId)throw new Error("Keine veröffentlichte Veranstaltung verfügbar.");
@@ -2699,18 +2826,26 @@ function bklTeamRosterHtml(members){
     return `<li><strong>${escapeHtml(m.alias||"Mitglied")}</strong>${notes?" · "+escapeHtml(notes):""}</li>`;
   }).join("")}</ul>`;
 }
-async function loadBklOwnTeam(){
-  const ev=bklRegistrationEvent();
+async function loadBklOwnTeam(ev=bklRegistrationEvent()){
   const result=await window.bklSupabase.rpc("bkl_my_team_overview",{p_event_id:ev._dbId});
   if(!result.error)return result.data;
   if(result.error.code==="PGRST202"||result.error.code==="42883")return bklTeamRpc("my_team");
   throw result.error;
 }
-async function refreshRealTeam(){
- if(!demoLoggedIn||isOrganizerRole())return;
+async function refreshRealTeam({noticeOnly=false}={}){
+ const userId=currentAuthUser?.id, ev=publicEvent();
+ if(!userId||isOrganizerRole()||!ev?._dbId){regularTeamNotice=null;renderBklTeamNotices();return;}
+ if(noticeOnly&&$("teamPage")?.classList.contains("active-page"))return;
+ const version=++teamOverviewVersion;
+ const current=()=>version===teamOverviewVersion&&currentAuthUser?.id===userId&&publicEvent()?._dbId===ev._dbId&&!isOrganizerRole();
+ renderBklTeamNotices();
  try{
-  const data=await loadBklOwnTeam();
-  bklTeamCurrent=data.team||null;
+  const data=await loadBklOwnTeam(ev);
+  if(!current())return;
+  regularTeamNotice={userId,eventId:ev._dbId,team:data?.team||null};
+  renderBklTeamNotices();
+  if(noticeOnly)return;
+  bklTeamCurrent=data?.team||null;
   demoHasTeam=!!bklTeamCurrent;
   renderTeamState();
   const box=$("teamDemoState");
@@ -2721,7 +2856,11 @@ async function refreshRealTeam(){
     $("bklApproveRequest")?.addEventListener('click',async()=>{const alias=prompt('Alias des anfragenden Nutzers:');if(!alias)return;try{const r=await bklTeamRpc('approve_request',{p_team_id:t.id,p_team_name:alias});showModal('Beitrittsanfrage',r.message,[{label:'OK'}]);refreshRealTeam();}catch(e){showModal('Bestätigung fehlgeschlagen',e.message,[{label:'OK'}]);}});
     $("bklSubmitTeam")?.addEventListener("click",async()=>{try{const r=await bklTeamRpc("submit",{p_team_id:t.id});showModal("Team eingereicht",r.message,[{label:"OK"}]);refreshRealTeam();}catch(e){showModal("Einreichen nicht möglich",e.message,[{label:"OK"}]);}});
   }
- }catch(e){console.error("Teamstatus:",e);const box=$("teamEmptyState");if(box)box.querySelector('p').textContent="Teamstatus derzeit nicht abrufbar: "+e.message;}
+ }catch(e){
+  if(!current()||noticeOnly)return;
+  console.error("Teamstatus:",e);
+  const box=$("teamEmptyState");if(box)box.querySelector('p').textContent="Teamstatus derzeit nicht abrufbar: "+e.message;
+ }
 }
 function fillParticipantProfile(){
  const p=currentProfile||{};

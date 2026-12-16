@@ -103,3 +103,33 @@
 @media (max-width:340px) {
   .bkl-team-dialog-actions { grid-template-columns:1fr; }
 }
+
+/* Private team notices on account, participation and the account tab. */
+#bklOwnTeamCard[hidden],.bkl-invitation-list[hidden],.bkl-invite-dot[hidden] { display:none !important; }
+#participationPage .bkl-own-team-card,
+.bkl-invite-card {
+  width:100%;
+  min-height:0;
+  display:grid;
+  gap:7px;
+  padding:15px 17px;
+  text-align:left;
+  color:#fff;
+  border:1px solid #9a5d19;
+  border-radius:10px;
+  background:#1b130c;
+  cursor:pointer;
+  overflow-wrap:anywhere;
+}
+.bkl-invitation-list { display:grid; gap:8px; }
+#bklAccountInvitations { margin:12px 0; }
+.bkl-invite-card { font:inherit; }
+.bkl-team-kicker { color:#ff9700; font-size:12px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
+#bklOwnTeamCard .bkl-team-kicker { font-size:12px; }
+.bkl-team-card-name { font-size:20px; font-weight:850; line-height:1.2; }
+#bklOwnTeamCard .bkl-team-card-name { font-size:20px; }
+.bkl-invite-card strong,#participationPage #bklOwnTeamCard strong { margin:4px 0 0; color:#ff9700; font-size:13px; letter-spacing:0; }
+.bkl-invite-card:focus-visible,#bklOwnTeamCard:focus-visible { outline:2px solid #ff9700; outline-offset:2px; }
+.bkl-account-icon { position:relative; }
+.bkl-invite-dot { position:absolute; right:-5px; top:-1px; width:10px; height:10px; border:2px solid #151515; border-radius:50%; background:#ff9700; }
+.bkl-sr-only { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
