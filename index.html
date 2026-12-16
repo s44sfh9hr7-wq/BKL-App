@@ -8,6 +8,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png" />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="team-dialog.css?v=1" />
 </head>
 <body>
   <header class="topbar">
@@ -282,9 +283,9 @@
     <section class="participation-container">
       <div class="participation-intro"><span class="event-status event-status-open">ANMELDUNG GEÖFFNET</span><h2>DEIN WEG INS TEAM</h2><p>Du möchtest beim BKL 2027 teilnehmen? Gründe ein neues Team, tritt einem bestehenden Team per Einladung oder Team-Code bei oder suche nach einem Team und stelle eine Beitrittsanfrage.</p></div>
       <div class="participation-choice-grid">
-        <button class="participation-card" onclick="bklCreateTeam()"><span>➕</span><h3>NEUES TEAM GRÜNDEN</h3><p>Du wirst Teamkapitän und kannst weitere Teilnehmer einladen.</p><strong>TEAM ERSTELLEN →</strong></button>
-        <button class="participation-card" onclick="bklJoinCode()"><span>🔑</span><h3>TEAM BEITRETEN</h3><p>Nutze einen Einladungslink oder einen Team-Code.</p><strong>CODE EINGEBEN →</strong></button>
-        <button class="participation-card participation-card-wide" onclick="bklFindTeams()"><span>🔎</span><h3>TEAM SUCHEN</h3><p>Suche ein freigegebenes Team nach Namen und sende dem Teamkapitän eine Beitrittsanfrage.</p><strong>TEAM SUCHEN →</strong></button>
+        <button class="participation-card" onclick="bklCreateTeam()"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><h3>NEUES TEAM GRÜNDEN</h3><p>Du wirst Teamkapitän und kannst weitere Teilnehmer einladen.</p><strong>TEAM ERSTELLEN →</strong></button>
+        <button class="participation-card" onclick="bklJoinCode()"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="8" cy="12" r="4"/><path d="M12 12h8m-3 0v3m3-3v2"/></svg><h3>TEAM BEITRETEN</h3><p>Nutze einen Einladungslink oder einen Team-Code.</p><strong>CODE EINGEBEN →</strong></button>
+        <button class="participation-card participation-card-wide" onclick="bklFindTeams()"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg><h3>TEAM SUCHEN</h3><p>Suche ein freigegebenes Team nach Namen und sende dem Teamkapitän eine Beitrittsanfrage.</p><strong>TEAM SUCHEN →</strong></button>
       </div>
       <div class="participation-note"><b>WICHTIG</b><p>Ein BKL-Konto allein macht dich noch nicht zum Teilnehmer. Erst nach Teambeitritt und vollständiger persönlicher Anmeldung wird dein Teilnehmerstatus aktiv.</p></div>
     </section>
@@ -671,6 +672,24 @@
     </section>
   </main>
 
+  <dialog id="bklTeamInputDialog" class="bkl-team-dialog" aria-labelledby="bklTeamInputTitle" aria-describedby="bklTeamInputHint">
+    <form id="bklTeamInputForm" novalidate>
+      <header class="bkl-team-dialog-brand">
+        <img src="assets/bkl-logo.png" alt="" width="58" height="42" />
+        <span>Bierkistenlauf Polch</span>
+      </header>
+      <h2 id="bklTeamInputTitle"></h2>
+      <label id="bklTeamInputLabel" for="bklTeamInputValue"></label>
+      <input id="bklTeamInputValue" name="team-value" type="text" autocomplete="off" aria-describedby="bklTeamInputHint bklTeamInputError" autofocus />
+      <p id="bklTeamInputHint" class="bkl-team-dialog-hint"></p>
+      <p id="bklTeamInputError" class="bkl-team-dialog-error" role="alert" hidden></p>
+      <div class="bkl-team-dialog-actions">
+        <button id="bklTeamInputCancel" type="button">Abbrechen</button>
+        <button id="bklTeamInputSubmit" type="submit"></button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="modal">
     <div class="modal-inner">
       <button id="modalClose" class="modal-close" aria-label="Schließen">×</button>
@@ -687,7 +706,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./assets/bkl-qr-core.js"></script>
 <script src="./supabase-config.js"></script>
-<script src="app.js?v=event-target-1"></script>
+<script src="app.js?v=team-dialog-1"></script>
 <script src="race-v0987.js?v=race-close-1"></script>
 <script src="sponsors-v0989.js"></script>
 <script src="results-v0990.js?v=bkl-archive-2026-rank-1"></script>

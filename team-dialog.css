@@ -1,0 +1,105 @@
+/* BKL participation and team entry — scoped to this flow. */
+#participationPage .participation-card {
+  background: #101010;
+  border-color: #3a342e;
+}
+#participationPage .participation-card:hover,
+#participationPage .participation-card:focus-visible {
+  border-color: #ff9700;
+}
+#participationPage .participation-card > svg {
+  display:block;
+  width:42px;
+  height:42px;
+  padding:9px;
+  box-sizing:border-box;
+  color:#ff9700;
+  background:#25190b;
+  border:1px solid #6f420e;
+  border-radius:9px;
+  stroke:currentColor;
+  fill:none;
+  stroke-width:2;
+  stroke-linecap:round;
+}
+#participationPage .participation-card p { color:#c6c6c6; }
+#participationPage .participation-card strong { color:#ff9700; }
+#bklTeamInputDialog {
+  --team-orange:#ff9700;
+  width:min(calc(100% - 24px),460px);
+  max-width:none;
+  max-height:calc(100% - 24px);
+  max-height:calc(100dvh - 24px);
+  box-sizing:border-box;
+  overflow:auto;
+  color:#fff;
+  background:#0c0c0c;
+  border:1px solid #735022;
+  border-top:3px solid var(--team-orange);
+  border-radius:14px;
+  box-shadow:0 12px 48px #000b;
+  color-scheme:dark;
+}
+#bklTeamInputDialog::backdrop { background:#000b; }
+#bklTeamInputForm { padding:clamp(16px,5vw,25px); }
+.bkl-team-dialog-brand {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  color:var(--team-orange);
+  font-size:12px;
+  font-weight:800;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+}
+.bkl-team-dialog-brand img { object-fit:contain; flex:none; }
+#bklTeamInputTitle { margin:12px 0 16px; font-size:clamp(22px,6vw,29px); line-height:1.15; }
+#bklTeamInputLabel { display:block; margin-bottom:7px; color:#fff; font-weight:700; }
+#bklTeamInputValue {
+  width:100%;
+  min-height:46px;
+  box-sizing:border-box;
+  border:1px solid #666;
+  border-radius:8px;
+  padding:10px 12px;
+  background:#1b1b1b;
+  color:#fff;
+  font:inherit;
+  font-size:16px;
+}
+#bklTeamInputValue::placeholder { color:#aaa; }
+#bklTeamInputValue[aria-invalid="true"] { border-color:#ffa16c; }
+#bklTeamInputDialog :is(input,button):focus-visible {
+  outline:2px solid var(--team-orange);
+  outline-offset:2px;
+}
+.bkl-team-dialog-hint,.bkl-team-dialog-error {
+  margin:8px 0 0;
+  font-size:14px;
+  line-height:1.4;
+  color:#ccc;
+}
+.bkl-team-dialog-error { color:#ffb88a; }
+.bkl-team-dialog-actions {
+  display:grid;
+  grid-template-columns: minmax(0,1fr) minmax(0,1.3fr);
+  gap:8px;
+  margin-top:19px;
+}
+.bkl-team-dialog-actions button {
+  min-height:46px;
+  padding:8px;
+  border:1px solid #646464;
+  border-radius:8px;
+  background:#191919;
+  color:#fff;
+  font:inherit;
+  font-size:14px;
+  font-weight:800;
+  cursor:pointer;
+}
+#bklTeamInputSubmit { color:#0a0a0a; background:var(--team-orange); border-color:var(--team-orange); }
+.bkl-team-dialog-actions button:disabled { opacity:.65; cursor:wait; }
+@media (max-width:340px) {
+  .bkl-team-dialog-actions { grid-template-columns:1fr; }
+}

@@ -2738,23 +2738,87 @@ async function submitParticipantRegistration(){
   showModal("Anmeldung gespeichert","Deine persönlichen Bestätigungen wurden gespeichert. Du benötigst zusätzlich ein Team und die administrative Freigabe.",[{label:"ZU MEINEM TEAM",action:()=>{modal.close();showPage('team');refreshRealTeam();}},{label:"OK"}]);
  }catch(e){showModal("Anmeldung nicht gespeichert",e.message,[{label:"OK"}]);}
 }
-async function bklCreateTeam(){
- const name=prompt("Wie soll dein Team heißen? (3–80 Zeichen)");if(name===null)return;
- try{const r=await bklTeamRpc('create',{p_team_name:name.trim()});showModal("Team gegründet",r.message,[{label:"ZU MEINEM TEAM",action:()=>{modal.close();showPage('team');refreshRealTeam();}}]);refreshRealTeam();}catch(e){showModal("Teamgründung fehlgeschlagen",e.message,[{label:"OK"}]);}
+function openBklTeamInput({title,label,hint,placeholder,submit,busyLabel,validate,run,onSuccess,singleToken=false}){
+ const dialog=$("bklTeamInputDialog");
+ if(dialog.open)return;
+ const form=$("bklTeamInputForm"), input=$("bklTeamInputValue"), error=$("bklTeamInputError");
+ const save=$("bklTeamInputSubmit"), cancel=$("bklTeamInputCancel");
+ $("bklTeamInputTitle").textContent=title;
+ $("bklTeamInputLabel").textContent=label;
+ $("bklTeamInputHint").textContent=hint;
+ input.value="";
+ input.placeholder=placeholder;
+ input.spellcheck=!singleToken;
+ input.setAttribute("autocapitalize",singleToken?"none":"sentences");
+ input.removeAttribute("aria-invalid");
+ error.textContent="";
+ error.hidden=true;
+ let busy=false;
+ function setBusy(value){
+  busy=value;
+  save.disabled=cancel.disabled=value;
+  input.readOnly=value;
+  save.textContent=value?busyLabel:submit;
+ }
+ setBusy(false);
+ function showError(message,invalid=false){
+  error.hidden=false;
+  error.textContent=message;
+  if(invalid){input.setAttribute("aria-invalid","true");input.focus();}
+ }
+ input.oninput=()=>{error.hidden=true;error.textContent="";input.removeAttribute("aria-invalid");};
+ cancel.onclick=()=>{if(!busy)dialog.close();};
+ dialog.oncancel=(event)=>{if(busy)event.preventDefault();};
+ form.onsubmit=async(event)=>{
+  event.preventDefault();
+  if(busy||!dialog.open)return;
+  const value=input.value.trim(), validation=validate?.(value);
+  if(validation){showError(validation,true);return;}
+  error.hidden=true;
+  error.textContent="";
+  setBusy(true);
+  let result;
+  try{result=await run(value);}
+  catch(e){setBusy(false);showError(e?.message||"Das hat nicht geklappt. Bitte versuch es noch einmal.");return;}
+  setBusy(false);
+  dialog.close();
+  onSuccess(result);
+ };
+ dialog.showModal();
 }
-async function bklFindTeams(){
- const query=prompt("Teamname suchen (leer = alle offenen Teams):");if(query===null)return;
- try{
-  const r=await bklTeamRpc('search',{p_team_name:query.trim()});
-  if(!r.teams?.length){showModal('Keine Teams','Keine passenden offenen Teams gefunden.',[{label:'OK'}]);return;}
-  const options=r.teams.slice(0,20).map(t=>({label:t.name,action:async()=>{modal.close();try{const result=await bklTeamRpc('request',{p_team_id:t.id});showModal('Anfrage gesendet',result.message,[{label:'OK'}]);refreshRealTeam();}catch(e){showModal('Anfrage fehlgeschlagen',e.message,[{label:'OK'}]);}}}));
-  options.push({label:'ABBRECHEN'});showModal('Offene Teams','Wähle das Team für deine Beitrittsanfrage.',options);
- }catch(e){showModal('Teamsuche fehlgeschlagen',e.message,[{label:'OK'}]);}
+function bklCreateTeam(){
+ openBklTeamInput({
+  title:"Dein Team gründen",label:"Wie soll dein Team heißen?",hint:"Wähle einen Namen mit 3 bis 80 Zeichen.",
+  placeholder:"Teamname",submit:"Team gründen",busyLabel:"Team wird gegründet …",
+  validate:name=>{const length=[...name].length;return length<3||length>80?"Der Teamname muss 3 bis 80 Zeichen lang sein.":null;},
+  run:name=>bklTeamRpc("create",{p_team_name:name}),
+  onSuccess:r=>{
+   showModal("Team gegründet",r.message,[{label:"ZU MEINEM TEAM",action:()=>{modal.close();showPage("team");refreshRealTeam();}}]);
+   refreshRealTeam();
+  }
+ });
 }
-async function bklJoinCode(){
- const code=prompt('Team-ID aus der Einladung eingeben:');if(code===null)return;
- if(!/^[0-9a-f-]{36}$/i.test(code.trim())){showModal('Ungültige Team-ID','Bitte die vollständige Team-ID eingeben.',[{label:'OK'}]);return;}
- try{const r=await bklTeamRpc('accept_invitation',{p_team_id:code.trim()});showModal('Teambeitritt',r.message,[{label:'OK'}]);refreshRealTeam();}catch(e){showModal('Beitritt nicht möglich',e.message,[{label:'OK'}]);}
+function bklFindTeams(){
+ openBklTeamInput({
+  title:"Ein Team finden",label:"Nach welchem Team suchst du?",hint:"Lass das Feld leer, um alle offenen Teams zu sehen.",
+  placeholder:"Teamname suchen",submit:"Teams anzeigen",busyLabel:"Teams werden gesucht …",
+  run:query=>bklTeamRpc("search",{p_team_name:query}),
+  onSuccess:r=>{
+   if(!r.teams?.length){showModal("Keine Teams","Keine passenden offenen Teams gefunden.",[{label:"OK"}]);return;}
+   const options=r.teams.slice(0,20).map(t=>({label:t.name,action:async()=>{modal.close();try{const result=await bklTeamRpc("request",{p_team_id:t.id});showModal("Anfrage gesendet",result.message,[{label:"OK"}]);refreshRealTeam();}catch(e){showModal("Anfrage fehlgeschlagen",e.message,[{label:"OK"}]);}}}));
+   options.push({label:"ABBRECHEN"});
+   showModal("Offene Teams","Wähle das Team für deine Beitrittsanfrage.",options);
+  }
+ });
+}
+function bklJoinCode(){
+ openBklTeamInput({
+  title:"Einem Team beitreten",label:"Wie lautet dein Team-Code?",hint:"Kopiere die vollständige Team-ID aus deiner Einladung.",
+  placeholder:"Team-Code einfügen",submit:"Einladung annehmen",busyLabel:"Einladung wird geprüft …",singleToken:true,
+  validate:code=>/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(code)?null:"Bitte gib die vollständige Team-ID ein.",
+  run:code=>bklTeamRpc("accept_invitation",{p_team_id:code}),
+  onSuccess:r=>{showModal("Teambeitritt",r.message,[{label:"OK"}]);refreshRealTeam();}
+ });
 }
 
 
