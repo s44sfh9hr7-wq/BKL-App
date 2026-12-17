@@ -70,8 +70,8 @@
       <div id="eventState" class="event-state">DERZEIT KEIN BKL ANGELEGT</div>
     </section>
 
-    <section id="homeEventActions" class="primary-actions">
-      <button class="btn btn-orange" data-page="signup">JETZT ANMELDEN</button>
+    <section id="homeEventActions" class="primary-actions hidden">
+      <button class="btn btn-orange hidden" data-page="signup">JETZT ANMELDEN</button>
       <button class="btn btn-outline" data-page="current-event">VERANSTALTUNG ANSEHEN</button>
     </section>
 
@@ -166,7 +166,7 @@
       <button class="share-btn" data-page="share-event" aria-label="Veranstaltung teilen">↗</button>
     </section>
 
-    <section id="detailEventActions" class="event-detail-actions">
+    <section id="detailEventActions" class="event-detail-actions hidden">
       <button class="btn btn-orange" data-page="signup">JETZT ANMELDEN</button>
     </section>
 
@@ -222,7 +222,7 @@
       <span class="eyebrow">ANMELDESTATUS</span>
       <h2>TEAMS</h2>
       <div class="team-progress">
-        <div class="team-progress-top"><strong>0 Teams</strong><span>Limit noch festzulegen</span></div>
+        <div class="team-progress-top"><strong>Teamzahl derzeit nicht verfügbar</strong><span>Limit noch festzulegen</span></div>
         <div class="progress-track"><div class="progress-fill" style="width:0%"></div></div>
       </div>
     </section>
@@ -235,7 +235,7 @@
       </div>
     </section>
 
-    <section class="event-detail-final">
+    <section id="detailEventFinalSignup" class="event-detail-final hidden">
       <span class="eyebrow">BEREIT FÜR DEN BKL?</span>
       <h2>JETZT TEAM ANMELDEN</h2>
       <button class="btn btn-orange" data-page="signup">JETZT ANMELDEN</button>
@@ -743,7 +743,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./assets/bkl-qr-core.js"></script>
 <script src="./supabase-config.js"></script>
-<script src="app.js?v=team-self-change-1"></script>
+<script src="app.js?v=registration-capacity-1"></script>
 <script src="registration-status.js?v=1"></script>
 <script src="race-v0987.js?v=race-layout-1"></script>
 <script src="sponsors-v0989.js"></script>

@@ -2366,29 +2366,71 @@ function upd(){const l=$("moderationList"),c=$("pendingCount");if(l&&c)c.textCon
 document.querySelectorAll(".approve-photo,.reject-photo").forEach(b=>b.addEventListener("click",()=>{const c=b.closest(".moderation-card");c.classList.add("done");c.querySelector(".moderation-actions").innerHTML=b.classList.contains("approve-photo")?"<strong style='color:#76d680'>FREIGEGEBEN ✓</strong>":"<strong style='color:#c47474'>ABGELEHNT</strong>";upd()}));upd();
 
 
-// All public entry points follow the same server-calculated registration state.
-async function updatePublicRegistration(ev=publicEvent()){
+// One server response controls both signup entry points and the team progress display.
+async function updatePublicRegistration(ev=publicEvent(),rerender=false){
   const seq=(updatePublicRegistration.seq||0)+1;
   updatePublicRegistration.seq=seq;
+  const eventId=ev?._dbId;
   const apply=open=>{
     $("detailEventActions")?.classList.toggle("hidden",!open);
+    $("detailEventFinalSignup")?.classList.toggle("hidden",!open);
     document.querySelector('#homeEventActions [data-page="signup"]')?.classList.toggle("hidden",!open);
   };
-  if(!ev?._dbId||ev.type==="test"||!["published","registration-open","registration-closed"].includes(ev.status)||!window.bklSupabase){
-    apply(false);return;
+  const progress=document.querySelector('.team-progress');
+  const counter=progress?.querySelector('.team-progress-top strong');
+  const limitLabel=progress?.querySelector('.team-progress-top span');
+  const bar=progress?.querySelector('.progress-track .progress-fill');
+  let free=progress?.querySelector('[data-bkl-free-places]');
+  if(progress&&!free){
+    free=document.createElement('div');free.dataset.bklFreePlaces='true';
+    free.style.cssText='font-size:.85rem;color:#f4a900;margin-top:8px;font-weight:700';
+    progress.appendChild(free);
   }
-  if(updatePublicRegistration.event!==ev._dbId)apply(false);
-  updatePublicRegistration.event=ev._dbId;
+  const eligible=eventId&&ev.type!=="test"&&["published","registration-open","registration-closed","running"].includes(ev.status);
+  const number=v=>Number.isSafeInteger(v)&&v>=0;
+  const countUI=(count,limit)=>{
+    if(counter)counter.textContent=number(count)
+      ? (limit>0 ? `${count} von ${limit} Teams bestätigt` : `Bestätigte Teams: ${count}`)
+      : 'Teamzahl derzeit nicht verfügbar';
+    if(limitLabel)limitLabel.textContent=limit>0?`Limit: ${limit} Teams`:'Limit noch festzulegen';
+    if(bar)bar.style.width=number(count)&&limit>0?`${Math.min(100,count/limit*100)}%`:'0%';
+  };
+  if(rerender||updatePublicRegistration.event!==eventId||!eligible){
+    apply(false);
+    countUI(null,eligible&&number(Number(ev.teamLimit))?Number(ev.teamLimit):null);
+    if(free)free.textContent='';
+  }
+  updatePublicRegistration.event=eventId;
+  if(!eligible)return;
+  const isCurrent=()=>seq===updatePublicRegistration.seq&&publicEvent()?._dbId===eventId;
+  const setStatus=label=>{
+    if($("nextEventStatus"))$("nextEventStatus").textContent=label;
+    if($("detailEventStatus"))$("detailEventStatus").textContent=label;
+  };
+  const unavailable=()=>{
+    if(!isCurrent())return;
+    apply(false);
+    countUI(null,number(Number(ev.teamLimit))?Number(ev.teamLimit):null);
+    if(free)free.textContent='';
+    if(ev.status!=="running")setStatus('Anmeldestatus derzeit nicht verfügbar');
+  };
   try{
-    const {data,error}=await window.bklSupabase.rpc("bkl_registration_status",{p_event_id:ev._dbId});
-    if(seq!==updatePublicRegistration.seq||publicEvent()?._dbId!==ev._dbId)return;
-    if(error){apply(false);return;}
-    apply(data==="registration-open");
-    if(["published","registration-open","registration-closed"].includes(data)){
-      if($("nextEventStatus"))$("nextEventStatus").textContent=statusLabel(data);
-      if($("detailEventStatus"))$("detailEventStatus").textContent=statusLabel(data);
+    if(!window.bklSupabase){unavailable();return;}
+    const {data,error}=await window.bklSupabase.rpc("bkl_public_registration_summary",{p_event_id:eventId});
+    if(!isCurrent())return;
+    if(error||!data||!["published","registration-open","registration-closed","running"].includes(data.status)){
+      unavailable();return;
     }
-  }catch(_){if(seq===updatePublicRegistration.seq)apply(false);}
+    const open=data.status==="registration-open";
+    // A response without a positive bookable count may open the button only when no limit is set.
+    const bookable=number(data.bookable)&&data.bookable>0;
+    apply(open&&(data.team_limit===null||bookable));
+    setStatus(statusLabel(data.status));
+    countUI(data.confirmed,number(data.team_limit)?data.team_limit:null);
+    if(free)free.textContent=data.at_capacity===true&&data.status==="registration-closed"
+      ? 'Alle Teamplätze belegt'
+      : open&&bookable ? (data.bookable===1?'Noch 1 Teamplatz frei':`Noch ${data.bookable} Teamplätze frei`) : '';
+  }catch(_){unavailable();}
 }
 function renderPublicEventUI(){
   const ev=publicEvent();
@@ -2424,35 +2466,6 @@ function renderPublicEventUI(){
     const regText=ev.regOpen&&ev.regClose?`${formatRegistrationDate(ev.regOpen)} – ${formatRegistrationDate(ev.regClose)}`:ev.regOpen?`Ab ${formatRegistrationDate(ev.regOpen)}`:ev.regClose?`Bis ${formatRegistrationDate(ev.regClose)}`:"Termin folgt";
     if($("detailFactRegistration")) $("detailFactRegistration").textContent=regText;
     if($("detailFactTeamLimit")) $("detailFactTeamLimit").textContent=Number(ev.teamLimit)>0?`max. ${Number(ev.teamLimit)} Teams`:"noch festzulegen";
-    // V0.9.9.3.2: show the configured team limit in the public team-progress box.
-    const publicTeamLimit=document.querySelector('.team-progress .team-progress-top span');
-    if(publicTeamLimit) publicTeamLimit.textContent=Number(ev.teamLimit)>0?`Limit: ${Number(ev.teamLimit)} Teams`:'Limit noch festzulegen';
-    // V0.9.9.3.3: public confirmed team count, scoped to the displayed BKL.
-    const progress=document.querySelector('.team-progress');
-    const counter=progress?.querySelector('.team-progress-top strong');
-    if(counter)counter.textContent='Bestätigte Teams: …';
-    let free=progress?.querySelector('[data-bkl-free-places]');
-    if(progress&&!free){
-      free=document.createElement('div');free.dataset.bklFreePlaces='true';
-      free.style.cssText='font-size:.85rem;color:#f4a900;margin-top:8px;font-weight:700';
-      progress.appendChild(free);
-    }
-    if(free)free.textContent='';
-    const requestedEventId=ev._dbId||ev.id;
-    const maxTeams=Number(ev.teamLimit);
-    if(window.bklSupabase && requestedEventId){
-      window.bklSupabase.rpc('bkl_public_confirmed_team_count',{p_event_id:requestedEventId})
-        .then(({data,error})=>{
-          if((publicEvent()?._dbId||publicEvent()?.id)!==requestedEventId)return;
-          if(error){if(counter)counter.textContent='Teamzahl derzeit nicht verfügbar';return;}
-          const count=Number(data);
-          if(!Number.isFinite(count)||count<0)return;
-          if(counter)counter.textContent=`${count} von ${Number.isFinite(maxTeams)&&maxTeams>0?maxTeams:'?'} Teams bestätigt`;
-          if(free&&Number.isFinite(maxTeams)&&maxTeams>0)free.textContent=count>=maxTeams?'Alle Teamplätze belegt':`Noch ${maxTeams-count} Teamplätze frei`;
-          const bar=progress?.querySelector('.progress-track .progress-fill');
-          if(bar&&Number.isFinite(maxTeams)&&maxTeams>0)bar.style.width=`${Math.min(100,Math.max(0,count/maxTeams*100))}%`;
-        }).catch(()=>{if(counter)counter.textContent='Teamzahl derzeit nicht verfügbar';});
-    }else if(counter)counter.textContent='Teamzahl derzeit nicht verfügbar';
     if($("detailEventDescription")) $("detailEventDescription").textContent=ev.description||"Für diese Veranstaltung ist noch keine Beschreibung hinterlegt.";
     if($("detailSponsorsHeading")) $("detailSponsorsHeading").textContent="SPONSOREN "+(ev.shortName||ev.name||"BKL").toUpperCase();
     if($("detailLocationHeading")) $("detailLocationHeading").textContent=(ev.location||"––").toUpperCase();
@@ -2477,7 +2490,7 @@ function renderPublicEventUI(){
     ["detailFactDate","detailFactStart","detailFactLocation","detailFactDistance","detailFactFee","detailLocationHeading","detailDistanceHeading"].forEach(id=>{if($(id)) $(id).textContent="––";});
     $("detailEventActions")?.classList.add("hidden");
   }
-  updatePublicRegistration(ev);
+  updatePublicRegistration(ev,true);
   updateCountdown();
 }
 setInterval(()=>{if(!document.hidden)updatePublicRegistration();},15000);
