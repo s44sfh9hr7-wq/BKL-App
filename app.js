@@ -44,7 +44,9 @@ function publicEvent(){
   const running=regular.find(e=>e.status==="running");
   if(running)return running;
   const now=new Date();
-  return regular.filter(e=>{const d=eventDateObject(e);return d&&d>=now;})
+  // A missed/admin-delayed start must not make today's BKL disappear.
+  const polchDay=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Berlin",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);
+  return regular.filter(e=>{const d=eventDateObject(e);return d&&(e.date===polchDay||e.date>polchDay);})
     .sort((a,b)=>eventDateObject(a)-eventDateObject(b))[0]||null;
 }
 function clearCountdown(){
@@ -174,7 +176,7 @@ document.addEventListener("click",(e)=>{
 
   // Real prototype pages
   if(page==="home"){ showPage("home"); return; }
-  if(page==="events"){ showPage("events"); return; }
+  if(page==="events"){ showPage("events"); if(isOrganizerRole())void loadAdminEventManager(); return; }
   if(page==="current-event"){ showPage("current-event"); return; }
   if(page==="account"){ showPage("account"); void refreshBklTeamNotices(); void window.bklMyRegistration?.refreshTile(); return; }
   if(page==="register"){ showPage("register"); return; }
@@ -217,10 +219,10 @@ document.addEventListener("click",(e)=>{
       showModal("Zuerst BKL-Konto",
         "Für die aktive Anmeldung brauchst du zunächst ein BKL-Konto. Erstelle ein Konto oder melde dich an. Danach kannst du ein Team gründen, beitreten oder suchen.",
         [{label:"ZU MEINEM KONTO"}]);
-    } else if(!demoParticipantEligible){
+    } else if(!publicParticipantAgeEligible()){
       showPage("account");
       showModal("Teilnahme nicht freigeschaltet",
-        "Dein Konto kann die Zuschauerfunktionen nutzen. Die aktive Teilnahme ist für dieses Demo-Konto aufgrund der Altersprüfung nicht freigeschaltet.",
+        "Dein Konto kann die Zuschauerfunktionen nutzen. Die aktive Teilnahme ist aufgrund der Altersgrenze für diesen BKL nicht freigeschaltet.",
         [{label:"OK"}]);
     } else {
       showPage("participation");
@@ -237,7 +239,7 @@ document.addEventListener("click",(e)=>{
       return;
     }
     if(!demoLoggedIn){ showPage("account"); return; }
-    if(!demoParticipantEligible){
+    if(!publicParticipantAgeEligible()){
       showModal("Teilnahme nicht möglich",
         "Für dieses Konto sind Team- und Teilnehmerfunktionen aufgrund der Altersprüfung gesperrt.",
         [{label:"OK"}]);
@@ -256,7 +258,7 @@ document.addEventListener("click",(e)=>{
       return;
     }
     if(!demoLoggedIn){ showPage("account"); return; }
-    if(!demoParticipantEligible){
+    if(!publicParticipantAgeEligible()){
       showModal("Teamfunktion gesperrt",
         "Für dieses Konto sind Teamfunktionen aufgrund der Altersprüfung nicht verfügbar.",
         [{label:"OK"}]);
@@ -275,7 +277,7 @@ document.addEventListener("click",(e)=>{
       return;
     }
     if(!demoLoggedIn){ showPage("account"); return; }
-    if(!demoParticipantEligible){
+    if(!publicParticipantAgeEligible()){
       showModal("Teilnehmeranmeldung gesperrt",
         "Das aktuell eingestellte Mindestalter für BKL 2027 wird am Veranstaltungstag nicht erreicht.",
         [{label:"OK"}]);
@@ -319,7 +321,13 @@ document.addEventListener("click",(e)=>{
 });
 
 
-let demoLoggedIn=false,demoHasTeam=false,demoParticipantEligible=true,demoRole="user";
+function publicParticipantAgeEligible(){
+  const ev=publicEvent(),birth=currentProfile?.date_of_birth,day=ev?.date;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(birth||"")||!/^\d{4}-\d{2}-\d{2}$/.test(day||""))return true;
+  const min=Number(ev.minAge||18),age=ageOnDate(new Date(birth+"T12:00:00"),new Date(day+"T12:00:00"));
+  return !Number.isFinite(age)||!Number.isFinite(min)||age>=min;
+}
+let demoLoggedIn=false,demoHasTeam=false,demoRole="user";
 let currentAuthUser=null,currentProfile=null;
 
 async function loadOwnProfile(){
@@ -360,9 +368,7 @@ async function loadOwnProfile(){
     if(isAdmin) demoRole="orga";
   }
 
-  if(currentProfile?.date_of_birth){
-    demoParticipantEligible=ageOnDate(new Date(currentProfile.date_of_birth+"T12:00:00"),currentEventDay())>=currentMinimumAge();
-  }
+
 }
 async function syncAuthState(){
   if(!window.bklSupabase) return;
@@ -371,7 +377,7 @@ async function syncAuthState(){
   demoLoggedIn=!!currentAuthUser;
   renderBklTeamNotices();
   window.bklMyRegistration?.sessionChanged();
-  if(demoLoggedIn) await loadOwnProfile(); else {currentProfile=null;demoRole="user";demoHasTeam=false;demoParticipantEligible=true;}
+  if(demoLoggedIn) await loadOwnProfile(); else {currentProfile=null;demoRole="user";demoHasTeam=false;}
   if(demoLoggedIn && currentProfile?.account_locked){
     const reason=currentProfile?.lock_reason||"Dieses Konto wurde durch einen Master-Admin gesperrt.";
     await window.bklSupabase.auth.signOut();
@@ -394,10 +400,10 @@ function renderAccountState(){
 
   const p=$("participateAccountBtn"), t=$("myTeamAccountBtn"), hint=$("participateAccountHint");
   if(p){
-    p.disabled = demoLoggedIn && !demoParticipantEligible;
-    if(hint) hint.textContent = demoParticipantEligible ? "Team gründen oder beitreten" : "Aufgrund der Altersprüfung gesperrt";
+    p.disabled = demoLoggedIn && !publicParticipantAgeEligible();
+    if(hint) hint.textContent = publicParticipantAgeEligible() ? "Team gründen oder beitreten" : "Aufgrund der Altersprüfung gesperrt";
   }
-  if(t) t.disabled = demoLoggedIn && !demoParticipantEligible;
+  if(t) t.disabled = demoLoggedIn && !publicParticipantAgeEligible();
 
 
 }
@@ -434,14 +440,16 @@ function renderRoleState(){
 const ADMIN_SELECTED_EVENT_KEY="bkl-v0985-admin-selected-event";
 let adminEventList=[];
 async function loadAdminEventManager(){
- const host=$("adminEventCards"); if(!host||!window.bklSupabase||!isOrganizerRole())return;
+ const host=$("adminEventCards"),viewer=currentAuthUser?.id; if(!host||!viewer||!window.bklSupabase||!isOrganizerRole())return;
  const {data,error}=await window.bklSupabase.from("bkl_event_state").select("id,app_data,created_at,updated_at").order("created_at",{ascending:false});
+ if(viewer!==currentAuthUser?.id||!isOrganizerRole())return;
  if(error){host.innerHTML=`<div class="empty-state"><p>${escapeHtml(error.message)}</p></div>`;return;}
  adminEventList=(data||[]).map(dbEventToApp).filter(Boolean).sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
  const selectedId=localStorage.getItem(ADMIN_SELECTED_EVENT_KEY);
  host.innerHTML=adminEventList.length?adminEventList.map(e=>`<article class="admin-event-choice ${e._dbId===selectedId?"selected":""}"><div><small>${e.type==="test"?"🧪 TESTVERANSTALTUNG":"REGULÄRER BKL"} · ${escapeHtml(statusLabel(e.status))}</small><h3>${escapeHtml(e.name||"Unbenannter BKL")}</h3><p>${e.date?new Date(e.date+"T12:00:00").toLocaleDateString("de-DE"):"Datum offen"}</p></div><button class="btn btn-outline" data-admin-select-event="${e._dbId}">${e._dbId===selectedId?"AKTIV VERWALTET":"VERWALTEN"}</button></article>`).join(""):'<div class="empty-state"><h3>NOCH KEIN BKL</h3><p>Lege die erste Veranstaltung an.</p></div>';
  host.querySelectorAll("[data-admin-select-event]").forEach(b=>b.addEventListener("click",()=>selectAdminEvent(b.dataset.adminSelectEvent)));
  renderAdminSelectedEventBar();
+ renderPrivateRehearsalCards(adminEventList);
 }
 function selectAdminEvent(id){
  const selected=adminEventList.find(e=>e._dbId===id);if(!selected)return;
@@ -462,14 +470,14 @@ function renderAdminSelectedEventBar(){
  }
 }
 
-function mountBklRehearsalClock(host,isOpen,readTime){
+function mountBklRehearsalClock(host,isOpen,readTime,caption="Test-Stoppuhr"){
  let clock=null,elapsed=null,busy=false,nextRead=0,stale=false;
  const tick=()=>{
   if(!isOpen()){clearInterval(timer);return;}
   if(!clock)return;
   host.textContent=clock.finish===null
-    ?"Test-Stoppuhr: "+fmtDur(clock.server+performance.now()-clock.local-clock.start)+(stale?" (Verbindung unterbrochen)":"")
-    :"Test-Zielzeit: "+fmtDur(elapsed);
+    ?caption+": "+fmtDur(clock.server+performance.now()-clock.local-clock.start)+(stale?" (Verbindung unterbrochen)":"")
+    :caption+" beendet: "+fmtDur(elapsed);
  };
  const refresh=async()=>{
   if(busy||!isOpen())return;
@@ -481,7 +489,7 @@ function mountBklRehearsalClock(host,isOpen,readTime){
    const server=Date.parse(r?.server_now);
    stale=false;
    if(!Number.isFinite(start)||!Number.isFinite(server)||(finish!==null&&!Number.isFinite(finish))){
-    clock=null;host.textContent="Test-Stoppuhr: Noch nicht gestartet";return;
+    clock=null;host.textContent=caption+": Noch nicht gestartet";return;
    }
    clock={start,finish,server,local:performance.now()};
    elapsed=finish===null?null:finish-start;
@@ -489,7 +497,7 @@ function mountBklRehearsalClock(host,isOpen,readTime){
   }catch{
    if(!isOpen())return;
    stale=true;
-   if(clock)tick();else host.textContent="Test-Stoppuhr: Zeit nicht verfügbar. Neuer Versuch folgt.";
+   if(clock)tick();else host.textContent=caption+": Zeit nicht verfügbar. Neuer Versuch folgt.";
   }finally{busy=false;nextRead=performance.now()+8000;}
  };
  const timer=setInterval(()=>{
@@ -537,6 +545,11 @@ async function openBklRehearsalTeams(id){
     finally{busy=false;b.disabled=false;}
    };
   };
+  const testName=adminEventList.find(e=>e._dbId===id)?.name;
+  if(testName)el("h3",testName);
+  const eventTiming=el("p","Probelauf-Uhr: Lade …");
+  mountBklRehearsalClock(eventTiming,()=>modal.open&&panel.isConnected&&current(),()=>manage("clock"),"Probelauf-Uhr");
+  button("PRIVATE LIVE-KARTE",async()=>{if(modal.open)modal.close();await openPublicLive(id);return false;});
   const t=mine?.team;
   el("h3",t?"Mein Testteam: "+t.name:"Mein Testteam");
   if(t?.membership_status==="active"){
@@ -1454,7 +1467,17 @@ async function loadRouteMapLibrary(){
  h.innerHTML=files.map((f,i)=>{const u=window.bklSupabase.storage.from(ROUTE_MAP_BUCKET).getPublicUrl(f.path).data.publicUrl;return `<button class="route-map-library-item" data-route-lib="${i}"><img src="${escapeHtml(u)}" alt="Streckenkarte"><span>${escapeHtml(f.name)}</span></button>`}).join("");
  h.querySelectorAll("[data-route-lib]").forEach(b=>b.onclick=()=>{const f=files[Number(b.dataset.routeLib)],u=window.bklSupabase.storage.from(ROUTE_MAP_BUCKET).getPublicUrl(f.path).data.publicUrl;selectRouteMap({bucket:ROUTE_MAP_BUCKET,path:f.path,url:u,name:f.name});});
 }
-function applyEventRouteMap(){const u=eventData?.routeMap?.url;if(!u)return;const a=$("publicRouteImage"),b=document.querySelector("#liveMapEditor>img"),c=$("setupRouteMapImage");if(a)a.src=u;if(b)b.src=u;if(c)c.src=u;}
+function applyEventRouteMap(){
+ for(const [img,url] of [
+  [$("publicRouteImage"),publicEvent()?.routeMap?.url],
+  [document.querySelector("#liveMapEditor>img"),eventData?.routeMap?.url],
+  [$("setupRouteMapImage"),eventData?.routeMap?.url],
+ ]){
+  if(!img)continue;
+  if(url){img.src=url;img.classList.remove("hidden");}
+  else {img.removeAttribute("src");img.classList.add("hidden");}
+ }
+}
 $("routeMapUploadBtn")?.addEventListener("click",uploadRouteMap);
 
 const ROUTE_KEY="bkl-v085-route";let routeData;
@@ -2432,6 +2455,35 @@ async function updatePublicRegistration(ev=publicEvent(),rerender=false){
       : open&&bookable ? (data.bookable===1?'Noch 1 Teamplatz frei':`Noch ${data.bookable} Teamplätze frei`) : '';
   }catch(_){unavailable();}
 }
+function renderPrivateRehearsalCards(source){
+ const area=$("adminTestEventArea"), cards=$("adminTestEventCards");
+ if(!area||!cards)return;
+ const allowed=demoLoggedIn&&!!currentAuthUser&&isOrganizerRole();
+ const byId=new Map();
+ if(allowed)for(const e of source??[...adminEventList,...(window.BKL_EVENT_CACHE||[])])
+   if(e?._dbId&&e.type==="test")byId.set(e._dbId,e);
+ const events=Array.from(byId.values()).filter(e=>["draft","published","registration-open","registration-closed","running"].includes(e.status));
+ area.classList.toggle("hidden",!events.length);
+ cards.replaceChildren();
+ for(const ev of events){
+   const b=document.createElement("button");b.type="button";b.className="event-card event-card-featured";
+   b.innerHTML=`<div class="event-card-content"><span class="event-kicker">NUR FÜR ORGA / MASTER · ${esc(statusLabel(ev.status))}</span><h2>${esc(ev.name||"Test-BKL")}</h2><div class="event-meta"><span>📅 ${esc(formatEventDate(ev))}</span><span>📍 ${esc(ev.location||"––")}</span></div><div class="event-card-action">PROBELAUF ÖFFNEN <span>→</span></div></div>`;
+   b.onclick=async()=>{
+     const viewer=currentAuthUser?.id;if(!viewer||!isOrganizerRole())return;
+     await loadAdminEventManager();
+     if(viewer!==currentAuthUser?.id||!isOrganizerRole())return;
+     const current=adminEventList.find(e=>e._dbId===ev._dbId&&e.type==="test");
+     if(!current||["completed","archived"].includes(current.status))return;
+     selectAdminEvent(current._dbId);
+     if(current.status==="draft"){
+       showModal(current.name||"Privater Probelauf","Der Test-BKL ist gespeichert und nur für euch sichtbar. Damit sich die Orga anmelden kann, muss ein Master die Einrichtung abschließen und den Probelauf freigeben.",[{label:"SCHLIESSEN"},{label:"ZUR EINRICHTUNG",action:()=>{modal.close();showPage("admin");renderAdminRole();}}]);
+       return;
+     }
+     await openBklRehearsalTeams(current._dbId);
+   };
+   cards.append(b);
+ }
+}
 function renderPublicEventUI(){
   const ev=publicEvent();
   const has=!!ev;
@@ -2443,17 +2495,13 @@ function renderPublicEventUI(){
   $("nextEventCard")?.classList.toggle("hidden",!has || ev.type==="test");
   $("noNextEvent")?.classList.toggle("hidden",has && ev.type!=="test");
 
-  const showTest=!!eventData && eventData.type==="test" && isOrganizerRole();
-  $("adminTestEventArea")?.classList.toggle("hidden",!showTest);
+  renderPrivateRehearsalCards();
 
   if(has){
     if($("nextEventName")) $("nextEventName").textContent=ev.name;
     if($("nextEventStatus")) $("nextEventStatus").textContent=statusLabel(ev.status);
     if($("nextEventDate")) $("nextEventDate").textContent="📅 "+formatEventDate(ev);
     if($("nextEventLocation")) $("nextEventLocation").textContent="📍 "+(ev.location||"––");
-    if($("testEventName")) $("testEventName").textContent=ev.name;
-    if($("testEventDate")) $("testEventDate").textContent="📅 "+formatEventDate(ev);
-    if($("testEventLocation")) $("testEventLocation").textContent="📍 "+(ev.location||"––");
     if($("detailEventStatus")) $("detailEventStatus").textContent=ev.type==="test" ? "🧪 TESTVERANSTALTUNG" : statusLabel(ev.status);
     if($("detailEventName")) $("detailEventName").textContent=ev.name;
     if($("detailEventDateTime")) $("detailEventDateTime").textContent=formatEventDate(ev);
@@ -2501,14 +2549,15 @@ let bklScannerInstance=null;
 let bklScannerBusy=false;
 let bklScannerLibraryPromise=null;
 function scannerNotice(message){const el=$("scannerStatus");if(el)el.textContent=message;}
-function scannerEvent(){
- if(demoLoggedIn&&isOrganizerRole()){
-  const selected=localStorage.getItem(ADMIN_SELECTED_EVENT_KEY);
+let bklScannerPrivateId=null;
+function scannerEvent(privateId=null){
+ if(privateId&&demoLoggedIn&&isOrganizerRole()){
+  const selected=privateId;
   const event=[eventData,...(window.BKL_EVENT_CACHE||[]),...adminEventList]
     .find(e=>e?._dbId===selected&&e.type==="test");
   if(event)return event;
  }
- return publicEvent()||(eventData?.type!=="test"?eventData:null);
+ return privateId?null:publicEvent();
 }
 function extractBklScanToken(raw){
  const value=String(raw||"").trim();if(!value)return "";
@@ -2581,21 +2630,18 @@ async function stopBklScanner(){
 }
 async function openBklScanner(privateEventId=null){
  if(!demoLoggedIn||!currentAuthUser){scannerNotice("Bitte zuerst anmelden.");return;}
- let ev=scannerEvent();
- if(privateEventId||ev?.type==="test"){
-  if(!ev?._dbId||ev.type!=="test"||!isOrganizerRole()||(privateEventId&&privateEventId!==ev._dbId)){
-   scannerNotice("Bitte zuerst die private Testveranstaltung in der Orga auswählen.");return;
+ bklScannerPrivateId=privateEventId;
+ let ev=scannerEvent(privateEventId);
+ if(!ev?._dbId){scannerNotice(privateEventId?"Dieser Test-BKL ist für dein Konto nicht verfügbar.":"Kein aktiver BKL gefunden.");return;}
+ const id=ev._dbId, userId=currentAuthUser.id;
+ try{
+  const {data,error}=await window.bklSupabase.from("bkl_event_state").select("id,app_data").eq("id",id).single();
+  if(currentAuthUser?.id!==userId||bklScannerPrivateId!==privateEventId||!$("scannerPage")?.classList.contains("active-page"))return;
+  if(error||data?.id!==id||(data.app_data?.type||"regular")!==(privateEventId?"test":"regular")||(privateEventId&&!isOrganizerRole())){
+   scannerNotice("Der BKL konnte für den Scanner nicht geladen werden.");return;
   }
-  const id=ev._dbId;
-  try{
-   const {data,error}=await window.bklSupabase.from("bkl_event_state").select("id,app_data").eq("id",id).single();
-   if(error||data?.app_data?.type!=="test"||data.id!==id||scannerEvent()?._dbId!==id||
-     !isOrganizerRole()||!$("scannerPage")?.classList.contains("active-page")){
-    scannerNotice("Testveranstaltung nicht verfügbar. Bitte erneut in der Orga auswählen.");return;
-   }
-   ev={...ev,status:data.app_data.status};
-  }catch(e){scannerNotice("Der Status der Testveranstaltung konnte nicht geladen werden.");return;}
- }
+  ev={...ev,status:data.app_data.status};
+ }catch(e){scannerNotice("Der Rennstatus konnte nicht geladen werden.");return;}
  if(!ev?._dbId||ev.status!=="running"){
   scannerNotice("Der QR-Scanner ist nur während eines laufenden BKL verfügbar.");return;
  }
@@ -2614,10 +2660,10 @@ async function openBklScanner(privateEventId=null){
   scannerNotice("QR-Code in den Rahmen halten.");
  }catch(e){scannerNotice("Kamera konnte nicht gestartet werden: "+(e?.message||String(e)));await stopBklScanner();}
 }
-$("scannerStart")?.addEventListener("click",()=>openBklScanner());
+$("scannerStart")?.addEventListener("click",()=>openBklScanner(bklScannerPrivateId));
 $("scannerStop")?.addEventListener("click",async()=>{await stopBklScanner();scannerNotice("Kamera gestoppt.")});
 $("scannerManualForm")?.addEventListener("submit",async e=>{e.preventDefault();await stopBklScanner();await submitBklScan($("scannerManualToken")?.value)});
-document.addEventListener("click",e=>{if(e.target.closest("[data-page]")?.dataset.page!=="scanner")stopBklScanner()});
+document.addEventListener("click",e=>{const target=e.target.closest?.("[data-page]");if(target&&target.dataset.page!=="scanner")stopBklScanner()});
 async function handleIncomingQr(){
  const token=new URLSearchParams(location.search).get("scan");if(!token)return;
  history.replaceState({},document.title,location.pathname+location.hash);
@@ -2706,7 +2752,7 @@ function currentRehearsalNoticeEvents(){
  return (window.BKL_EVENT_CACHE||[]).filter(e=>e?._dbId&&e.type==="test"&&bklNoticeEventStatus.has(e.status));
 }
 function regularTeamForNotice(){
- if(!demoLoggedIn||!currentAuthUser||isOrganizerRole()||!demoParticipantEligible)return null;
+ if(!demoLoggedIn||!currentAuthUser||isOrganizerRole()||!publicParticipantAgeEligible())return null;
  return regularTeamNotice?.userId===currentAuthUser.id&&regularTeamNotice.eventId===publicEvent()?._dbId?regularTeamNotice:null;
 }
 function currentBklTeamInvitations(){
@@ -3070,6 +3116,12 @@ function bklJoinCode(){
 let publicLiveTimer=null;
 let publicLiveRequest=0;
 let publicLiveEventId=null;
+let privateLiveEvent=null;
+let liveOpenSequence=0;
+function liveEventById(id){
+  if(privateLiveEvent) return isOrganizerRole()&&currentAuthUser?.id===privateLiveEvent.viewer&&privateLiveEvent.event._dbId===id ? privateLiveEvent.event : null;
+  return publicLiveEvents().find(e=>e._dbId===id);
+}
 const liveIsVisible=()=>$("publicLivePage")?.classList.contains("active-page");
 function publicLiveEvents(){
   return (window.BKL_EVENT_CACHE||[]).filter(e=>e && e.type!=="test" &&
@@ -3082,17 +3134,40 @@ function stopPublicLive(){
 // Page navigation stops polling; admin's existing live map is unaffected.
 const originalShowPageForLive=showPage;
 showPage=function(page){
-  if(page!=="live")stopPublicLive();
+  if(page!=="live"){stopPublicLive();privateLiveEvent=null;liveOpenSequence++;}
+  if(page!=="scanner"){bklScannerPrivateId=null;void stopBklScanner();}
   originalShowPageForLive(page);
 };
-function openPublicLive(){
+async function openPublicLive(privateEventId=null){
   if(!demoLoggedIn){showPage("account");showModal("Anmeldung erforderlich","Bitte melde dich an, um die Live-Karte zu sehen.",[{label:"OK"}]);return;}
   stopPublicLive();
-  const events=publicLiveEvents();
+  const opening=++liveOpenSequence;
+  privateLiveEvent=null;
+  let events=publicLiveEvents();
+  if(privateEventId){
+    const viewer=currentAuthUser?.id;
+    if(!viewer||!isOrganizerRole())return;
+    showPage("live");
+    $("publicLiveEventSelect").replaceChildren();
+    $("publicLiveMapWrap").classList.add("hidden");
+    $("publicLiveTeams").replaceChildren();
+    $("publicLiveMarkers").replaceChildren();
+    $("publicLiveMessage").textContent="Test-BKL wird geladen …";
+    let result;
+    try{result=await window.bklSupabase.from("bkl_event_state").select("id,app_data").eq("id",privateEventId).single();}catch(e){result={error:e};}
+    if(opening!==liveOpenSequence||viewer!==currentAuthUser?.id||!isOrganizerRole()||!liveIsVisible())return;
+    const row=result.data;
+    if(result.error||row?.id!==privateEventId||row?.app_data?.type!=="test"){
+      $("publicLiveMessage").textContent="Private Test-Live-Karte nicht verfügbar.";return;
+    }
+    const event={...row.app_data,_dbId:row.id};
+    privateLiveEvent={event,viewer};
+    events=[event];
+  }
   const select=$("publicLiveEventSelect");
   select.replaceChildren();
   events.forEach(ev=>{const opt=document.createElement("option");opt.value=ev._dbId;opt.textContent=ev.name+(ev.date?" · "+ev.date.split("-").reverse().join("."):"");select.appendChild(opt);});
-  const initial=publicEvent()||events[0];
+  const initial=privateEventId?events[0]:(publicEvent()||events[0]);
   if(initial)select.value=initial._dbId;
   select.disabled=events.length<2;
   showPage("live");
@@ -3103,13 +3178,14 @@ function openPublicLive(){
 function changePublicLiveEvent(){
   publicLiveRequest++;
   publicLiveEventId=$("publicLiveEventSelect").value;
-  const ev=publicLiveEvents().find(x=>x._dbId===publicLiveEventId);
+  const ev=liveEventById(publicLiveEventId);
   const url=ev?.routeMap?.url;
   const wrap=$("publicLiveMapWrap"), img=$("publicLiveMapImage");
   $("publicLiveMarkers").replaceChildren();
   $("publicLiveTeams").replaceChildren();
   wrap.classList.toggle("hidden",!url);
   if(url){img.src=url;img.alt="Streckenkarte: "+ev.name;}
+  else img.removeAttribute("src");
   $("publicLiveMessage").textContent=url?"Teamfortschritt wird geladen …":"Für diese Veranstaltung ist keine Streckenkarte hinterlegt.";
   refreshPublicLive();
 }
@@ -3131,13 +3207,13 @@ function livePosition(row,ev){
 }
 async function refreshPublicLive(){
   const id=publicLiveEventId;
-  if(!id||!liveIsVisible()||!window.bklSupabase)return;
+  if(!id||!liveIsVisible()||!window.bklSupabase||!liveEventById(id))return;
   const request=++publicLiveRequest;
   const {data,error}=await window.bklSupabase.rpc("bkl_live_progress",{p_event_id:id});
-  if(request!==publicLiveRequest||id!==publicLiveEventId||!liveIsVisible())return;
+  if(request!==publicLiveRequest||id!==publicLiveEventId||!liveIsVisible()||!liveEventById(id))return;
   const msg=$("publicLiveMessage"),list=$("publicLiveTeams"),markers=$("publicLiveMarkers");
   if(error){msg.textContent="Live-Fortschritt konnte nicht geladen werden: "+error.message;return;}
-  const ev=publicLiveEvents().find(e=>e._dbId===id);
+  const ev=liveEventById(id);
   const rows=Array.isArray(data)?data:[];
   markers.replaceChildren();list.replaceChildren();
   if(!ev?.routeMap?.url)return;
