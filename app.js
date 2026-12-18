@@ -2653,9 +2653,14 @@ async function openBklScanner(privateEventId=null){
   if(!$("scannerPage")?.classList.contains("active-page"))return;
   const scanner=new window.Html5Qrcode("bklCameraReader",{verbose:false});bklScannerInstance=scanner;
   await scanner.start({facingMode:"environment"},{fps:10,qrbox:{width:240,height:240}},async decoded=>{
-    if(bklScannerBusy)return;
+    if(bklScannerBusy||bklScannerInstance!==scanner)return;
+    const token=extractBklScanToken(decoded);
+    if(!token){
+      scannerNotice("Kein BKL-Code. Die Kamera bleibt an – halte einen BKL-QR-Code in den Rahmen.");
+      return;
+    }
     await stopBklScanner();
-    await submitBklScan(decoded);
+    await submitBklScan(token);
   },()=>{});
   scannerNotice("QR-Code in den Rahmen halten.");
  }catch(e){scannerNotice("Kamera konnte nicht gestartet werden: "+(e?.message||String(e)));await stopBklScanner();}
