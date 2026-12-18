@@ -2568,31 +2568,69 @@ function extractBklScanToken(raw){
  return /^[A-Za-z0-9_-]{8,512}$/.test(value)?value:"";
 }
 function bklTimeLabel(seconds){const n=Math.max(0,Math.round(Number(seconds)||0));return n%60===0?`${n/60} Minuten`:`${Math.floor(n/60)} Min. ${n%60} Sek.`;}
-function bklDialog(title,message,actions){return new Promise(resolve=>{
- const dialog=$("modal");showModal(title,message,actions.map(a=>({label:a.label,action:()=>{dialog.close();resolve(a.value)}})));
- const closed=()=>{dialog.removeEventListener("close",closed);resolve(null)};dialog.addEventListener("close",closed,{once:true});
-});}
-let bklQuizTimer=null;
 async function runBklQuiz(token){
  const {data:preview,error:previewError}=await window.bklSupabase.rpc("bkl_quiz_preview",{p_token:token});
  if(previewError)throw previewError;
  if(!preview?.ok){showModal("BONUS-QUIZ",preview?.message||"Quiz nicht verfügbar",[{label:"OK"}]);return;}
- const consent=await bklDialog("🎁 BONUS-QUIZ ENTDECKT!",`Beantwortet die folgende Frage innerhalb von ${preview.time_limit_seconds} Sekunden richtig und sichert eurem Team ${bklTimeLabel(preview.bonus_seconds)} Zeitguthaben!`,[{label:"QUIZ STARTEN",value:true},{label:"ABBRECHEN",value:false}]);
+ const dialog=$("modal"),holder=$("modalActions"),closeButton=$("modalClose"),message=$("modalText");
+ const consent=await new Promise(resolve=>{
+  const closed=()=>resolve(false);
+  dialog.addEventListener("close",closed,{once:true});
+  showModal("🎁 BONUS-QUIZ ENTDECKT!",`Beantwortet die folgende Frage innerhalb von ${preview.time_limit_seconds} Sekunden richtig und sichert eurem Team ${bklTimeLabel(preview.bonus_seconds)} Zeitguthaben!`,[
+   {label:"QUIZ STARTEN",action:()=>{dialog.removeEventListener("close",closed);holder.textContent="";message.textContent="Frage wird geladen …";resolve(true);}},
+   {label:"ABBRECHEN"}
+  ]);
+ });
  if(!consent)return;
- const {data:quiz,error:startError}=await window.bklSupabase.rpc("bkl_quiz_start",{p_token:token});if(startError)throw startError;
- const dialog=$("modal"),holder=$("modalActions");$("modalTitle").textContent="🧠 BONUS-QUIZ";
- $("modalText").textContent=quiz.question;holder.innerHTML="";
- const countdown=document.createElement("p");countdown.className="bkl-quiz-countdown";dialog.querySelector(".modal-inner").insertBefore(countdown,holder);
- const end=Date.now()+Math.max(0,Number(quiz.seconds_remaining)||0)*1000;let finished=false;
- const cleanup=()=>{clearInterval(bklQuizTimer);bklQuizTimer=null;countdown.remove();};
- const submit=async answer=>{if(finished)return;finished=true;cleanup();holder.querySelectorAll("button").forEach(b=>b.disabled=true);try{
-  const {data,error}=await window.bklSupabase.rpc("bkl_quiz_answer",{p_attempt_id:quiz.attempt_id,p_answer:answer});if(error)throw error;
-  dialog.close();showModal(data?.ok?"🏆 RICHTIG BEANTWORTET!":"QUIZ BEENDET",data?.message||"Quiz abgeschlossen",[{label:"OK"}]);if(data?.ok)await refreshLiveProgress();
- }catch(e){dialog.close();showModal("QUIZ-FEHLER",e.message,[{label:"OK"}]);}};
- (quiz.answers||[]).forEach((answer,i)=>{const b=document.createElement("button");b.className="secondary";b.textContent=`${i+1}. ${answer}`;b.onclick=()=>submit(i+1);holder.appendChild(b)});
- const tick=()=>{const remaining=Math.max(0,Math.ceil((end-Date.now())/1000));countdown.textContent=`⏱ ${remaining} Sekunden`;if(remaining===0&&!finished)submit(0)};
- bklQuizTimer=setInterval(tick,150);tick();
- dialog.addEventListener("close",()=>{if(!finished){finished=true;cleanup()}},{once:true});
+ const preventCancel=e=>e.preventDefault();
+ closeButton.disabled=true;
+ dialog.addEventListener("cancel",preventCancel);
+ let quiz;
+ const requestedAt=performance.now();
+ try{
+  const {data,error}=await window.bklSupabase.rpc("bkl_quiz_start",{p_token:token});
+  if(error)throw error;
+  quiz=data;
+ }finally{
+  closeButton.disabled=false;
+  dialog.removeEventListener("cancel",preventCancel);
+ }
+ if(!dialog.open)return;
+ $("modalTitle").textContent="🧠 BONUS-QUIZ";
+ message.textContent=quiz.question;
+ const countdown=document.createElement("p");countdown.className="bkl-quiz-countdown";
+ dialog.querySelector(".modal-inner").insertBefore(countdown,holder);
+ // The server starts the clock between request and response. Use that interval
+ // for the display; leave final acceptance to the server, never time out early.
+ const duration=Math.max(0,Number(quiz.seconds_remaining)||0)*1000;
+ const displayEnd=requestedAt+duration, latestEnd=performance.now()+duration;
+ await new Promise(resolve=>{
+  let finished=false,didClose=false,timer=null;
+  const cleanup=()=>{clearInterval(timer);countdown.remove();};
+  const closed=()=>{finished=true;didClose=true;cleanup();resolve();};
+  dialog.addEventListener("close",closed,{once:true});
+  const submit=async answer=>{
+   if(finished||!dialog.open)return;
+   finished=true;cleanup();holder.querySelectorAll("button").forEach(b=>b.disabled=true);
+   message.textContent="Antwort wird geprüft …";
+   try{
+    const {data,error}=await window.bklSupabase.rpc("bkl_quiz_answer",{p_attempt_id:quiz.attempt_id,p_answer:answer});
+    if(error)throw error;
+    if(!didClose&&dialog.open)showModal(data?.ok?"🏆 RICHTIG BEANTWORTET!":"QUIZ BEENDET",data?.message||"Quiz abgeschlossen",[{label:"OK"}]);
+    if(data?.ok)await refreshLiveProgress();
+   }catch(e){if(!didClose&&dialog.open)showModal("QUIZ-FEHLER",e?.message||"Antwort konnte nicht geprüft werden.",[{label:"OK"}]);}
+  };
+  (quiz.answers||[]).forEach((answer,i)=>{
+   const b=document.createElement("button");b.className="secondary";b.textContent=`${i+1}. ${answer}`;b.onclick=()=>submit(i+1);holder.appendChild(b);
+  });
+  const tick=()=>{
+   const now=performance.now(),remaining=Math.max(0,Math.ceil((displayEnd-now)/1000));
+   countdown.textContent=remaining>0?`⏱ ${remaining} Sekunden`:"⏱ Zeitgrenze erreicht. Der Server prüft, ob die Antwort rechtzeitig ist.";
+   if(now>=latestEnd)submit(0);
+  };
+  holder.querySelector("button")?.focus({preventScroll:true});
+  timer=setInterval(tick,150);tick();
+ });
 }
 async function submitBklScan(raw){
  if(bklScannerBusy)return;
