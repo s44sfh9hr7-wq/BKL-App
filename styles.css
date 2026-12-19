@@ -919,7 +919,7 @@ button:disabled{opacity:.35;cursor:not-allowed!important;transform:none!importan
 .bkl-legal-list{display:grid;gap:12px;margin:20px 0}
 .bkl-legal-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:16px;border:1px solid #40320c;border-radius:12px;background:#151515}
 .bkl-legal-row strong{display:block;font-size:16px}.bkl-legal-row small{display:block;color:#aaa;margin-top:7px;overflow-wrap:anywhere}
-.bkl-legal-actions{display:flex;flex-wrap:wrap;gap:7px}.bkl-legal-actions button,.bkl-legal-upload{display:inline-flex;align-items:center;justify-content:center;padding:10px 12px;border-radius:8px;border:1px solid #805a00;background:#201a0d;color:#ffc34b;font-size:12px;font-weight:800;cursor:pointer}
+.bkl-legal-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px;margin-left:auto}.bkl-legal-actions button,.bkl-legal-upload{display:inline-flex;align-items:center;justify-content:center;padding:10px 12px;border-radius:8px;border:1px solid #805a00;background:#201a0d;color:#ffc34b;font-size:12px;font-weight:800;cursor:pointer}
 .bkl-legal-upload{background:#f2a000;color:#080808}.bkl-legal-actions [data-legal-remove]{border-color:#573333;color:#f2a6a6;background:#201313}
 
 /* V0.10.0.0.2 – Live-Karte und Kontoverwaltung */
