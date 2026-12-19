@@ -735,6 +735,13 @@ function validateSetupStep(key){
   if(key==="penalties" && !(rulesData?.penalties||[]).some(p=>String(p.name||"").trim() && Number(p.minutes)>=0)) return "Bitte mindestens eine Strafe im Strafenkatalog anlegen und speichern.";
   return "";
 }
+function returnToBklSetupGuide(eventId){
+  const guide=$("bklSetupGuide");
+  if(!eventId||eventData?._dbId!==eventId||!$("adminPage")?.classList.contains("active-page")||
+     !guide||guide.classList.contains("hidden"))return;
+  guide.style.scrollMarginTop="72px";
+  guide.scrollIntoView({behavior:"instant",block:"start"});
+}
 const bklSetupInFlight=new Set();
 async function completeBklSetupStep(key){
   const ev=eventData,id=ev?._dbId;
@@ -746,9 +753,10 @@ async function completeBklSetupStep(key){
     if(key==="bonus"){writeBonusConfigToEvent();await syncBonusQrTokens();}
     if(eventData?._dbId!==id)return;
     await saveSharedEventData({...ev,setupProgress:{...(ev.setupProgress||{}),[key]:true}});
+    if(eventData?._dbId!==id)return;
     syncEventOverview();
     refreshSetupButtons();
-    showModal("Schritt abgeschlossen","Der nächste Einrichtungsschritt wurde freigeschaltet.",[{label:"WEITER"}]);
+    returnToBklSetupGuide(id);
   }catch(e){
     if(eventData?._dbId===id)
       showModal("Speichern nicht möglich","Der Fortschritt konnte nicht gespeichert werden: "+e.message,[{label:"OK"}]);
@@ -2005,6 +2013,10 @@ $("eventSaveBtn")?.addEventListener("click",async()=>{
       loadEventBonusConfig();
     }
     fillEventForm(); syncEventOverview(); loadAdminEventManager();
+    if(!next.historicalEntry&&!target.setupProgress?.event){
+      returnToBklSetupGuide(eventData?._dbId);
+      return;
+    }
     showModal("Veranstaltung gespeichert",important ? "Die Veranstaltung wurde zentral in Supabase gespeichert. Browser, Web-App und andere berechtigte Geräte verwenden jetzt denselben Datenstand." : "Die Änderungen wurden zentral gespeichert.",[{label:"OK"}]);
   }catch(e){
     showModal("Speichern nicht möglich","Supabase hat das Speichern abgelehnt: "+e.message,[{label:"OK"}]);
