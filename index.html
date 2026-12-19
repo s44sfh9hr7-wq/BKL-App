@@ -428,7 +428,8 @@
         <button class="admin-module" data-admin-module="event"><span>📅</span><b>VERANSTALTUNG</b><small>Daten, Status, Anmeldung, Altersgrenze</small></button>
         <button class="admin-module" data-admin-module="teams"><span>👥</span><b>TEAMS & TEILNEHMER</b><small>Anmeldungen, Ersatzteilnehmer, Freigaben</small></button>
         <button class="admin-module" data-admin-operational="payment" data-page="admin-approval"><span>💶</span><b>ZAHLUNG & FREIGABE</b><small>Zahlung bestätigen und Teilnahme freigeben</small></button>
-        <button class="admin-module" data-admin-module="rules"><span>📖</span><b>REGELWERK & STRAFEN</b><small>Versionen, Strafenkatalog, Einzelstrafen</small></button>
+        <button class="admin-module" data-admin-module="rules"><span>📖</span><b>REGELWERK</b><small>Regeln und Versionen</small></button>
+        <button class="admin-module" data-admin-module="penalties"><span>⚖️</span><b>STRAFENKATALOG</b><small>Katalogstrafen und Strafzeiten</small></button>
         <button class="admin-module" data-admin-module="route-map"><span>🗺️</span><b>STRECKE</b><small>Streckenkarte hochladen oder auswählen</small></button>
         <button class="admin-module" data-admin-module="route"><span>▦</span><b>CHECKPOINTS & ZIEL</b><small>Pflichtpunkte, Ziel-QR, Druckansicht</small></button>
         <button class="admin-module" data-admin-module="bonus"><span>★</span><b>BONUSSTATIONEN</b><small>Finde-mich, Quiz, Zeitgutschriften</small></button>
@@ -483,8 +484,9 @@
 <div class="setup-complete-wrap"><button class="admin-primary-btn" data-setup-complete="checkpoints">SCHRITT SPEICHERN & ABSCHLIESSEN</button></div><section id="qrView" class="qr-view hidden"><button id="qrClose" class="admin-back-link">← SCHLIESSEN</button><div id="qrContent"></div></section>
 </section>
       <section id="rulesAdminPanel" class="admin-workspace hidden">
-        <div class="event-admin-titlebar"><div><span class="eyebrow">REGELWERK & STRAFEN</span><h2>REGELVERWALTUNG</h2></div><span id="rulesRoleBadge" class="event-unsaved">ORGA</span></div>
+        <div class="event-admin-titlebar"><div><span class="eyebrow">BKL-VERWALTUNG</span><h2 id="rulesPanelTitle">REGELWERK</h2></div><span id="rulesRoleBadge" class="event-unsaved">ORGA</span></div>
         <p id="rulesEventName" class="payment-meta"></p><p id="rulesEditNote" class="payment-meta" role="status"></p>
+        <div id="rulesFields">
         <div class="rules-version-box"><div><small>AKTUELLE REGELWERKSVERSION</small><strong id="rulesVersionLabel">V1.0</strong></div><div><small>LETZTE ÄNDERUNG</small><strong id="rulesChangedLabel">–</strong></div></div>
         <h3 class="admin-section-title">REGELWERK</h3>
         <div id="rulesEditorList" class="rules-editor-list"></div>
@@ -495,14 +497,17 @@
           <label><input type="radio" name="ruleChangeMode" value="reaccept"> Erneute Zustimmung erforderlich</label>
           <small>Im Produktivsystem werden bei einer veröffentlichten materiellen Änderung alle registrierten BKL-Konten per E-Mail informiert. Bei „Erneute Zustimmung“ müssen Teilnehmer zusätzlich die neue Version bestätigen.</small>
         </div>
-        <button id="saveRulesBtn" class="btn btn-orange">REGELWERK ALS NEUE VERSION SPEICHERN</button><div class="setup-complete-wrap"><button class="admin-primary-btn" data-setup-complete="rules">SCHRITT SPEICHERN & ABSCHLIESSEN</button></div>
+        <button id="saveRulesBtn" class="btn btn-orange">REGELWERK ALS NEUE VERSION SPEICHERN</button>
+        </div>
+        <div id="penaltyCatalogFields" class="hidden">
 
         <h3 class="admin-section-title rules-penalty-heading">STRAFENKATALOG</h3>
         <div id="penaltyCatalogList" class="penalty-catalog-list"></div>
         <button id="addPenaltyBtn" class="btn btn-outline">+ STRAFE HINZUFÜGEN</button>
-        <button id="savePenaltiesBtn" class="btn btn-orange">STRAFENKATALOG SPEICHERN</button><div class="setup-complete-wrap"><button class="admin-primary-btn" data-setup-complete="penalties">SCHRITT SPEICHERN & ABSCHLIESSEN</button></div>
+        <button id="savePenaltiesBtn" class="btn btn-orange">STRAFENKATALOG SPEICHERN</button>
+        </div>
 
-        <div id="individualPenaltyArea"></div><h3 class="admin-section-title rules-apply-heading">STRAFE ANWENDEN</h3>
+        <div id="individualPenaltyArea" class="hidden"><h3 class="admin-section-title rules-apply-heading">STRAFE ANWENDEN</h3>
         <div class="payment-card">
           <div class="rules-apply-grid">
             <label>Team<select id="penaltyTeamSelect"></select></label>
@@ -513,6 +518,7 @@
           <button id="applyPenaltyBtn" class="btn btn-orange">STRAFE EINTRAGEN</button>
         </div>
         <div id="penaltyActionLog" class="rules-action-log"></div>
+        </div>
       </section>
 
       <section id="paymentAdminPanel" class="admin-workspace hidden">
@@ -743,7 +749,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./assets/bkl-qr-core.js"></script>
 <script src="./supabase-config.js"></script>
-<script src="app.js?v=setup-kacheln-1"></script>
+<script src="app.js?v=regelwerk-strafenkatalog-1"></script>
 <script src="registration-status.js?v=1"></script>
 <script src="race-v0987.js?v=probelauf-start-1"></script>
 <script src="sponsors-v0989.js"></script>
