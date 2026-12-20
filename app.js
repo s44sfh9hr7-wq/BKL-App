@@ -200,7 +200,11 @@ document.addEventListener("click",(e)=>{
       showModal("Keine Berechtigung","Diese Funktion ist nur für das BKL-Orga-Team verfügbar.",[{label:"OK"}]);
       return;
     }
-    showPage("admin-approval"); return;
+    if(eventData?.type==="test"&&eventData?._dbId){void openBklRehearsalTeams(eventData._dbId);return;}
+    if(!$("adminPage")?.classList.contains("active-page"))showPage("admin");
+    closeAdminPanels();
+    void openPaymentAdmin();
+    return;
   }
   if(page==="gallery"){ if(!window.BKLArchiveOpening)window.BKLArchiveGalleryEventId=null; showPage("gallery"); setTimeout(renderGallery,0); return; }
   if(page==="gallery-moderation"){
@@ -1189,7 +1193,7 @@ let paymentTeams=[],paymentSearchState=null,paymentBooking=null;
 const uuidBooking=()=>crypto.randomUUID();
 async function bklPaymentRpc(eventId, details={}){
  if(!window.bklSupabase||!eventId)throw new Error("Bitte zuerst eine gespeicherte BKL-Veranstaltung auswählen.");
- const {data,error}=await window.bklSupabase.rpc("bkl_payment_admin",{p_event_id:eventId,...details});
+ const {data,error}=await window.bklSupabase.rpc("bkl_regular_payment_admin",{p_event_id:eventId,...details});
  if(error)throw new Error(error.message);
  return Array.isArray(data)?data:[];
 }
@@ -2122,14 +2126,37 @@ function confirmDeleteSelectedEvent(selected){
     ]);
     return;
   }
+  const exactName=String(selected.name||"").trim().normalize("NFC");
+  if(!exactName){
+    showModal("BKL-Name fehlt","Speichere erst einen Veranstaltungsnamen. Ohne Namen ist keine endgültige Löschung möglich.",[{label:"OK"}]);
+    return;
+  }
   const date=selected.date ? new Date(selected.date+"T12:00:00").toLocaleDateString("de-DE") : "ohne Datum";
   const type=selected.type==="test" ? "Testveranstaltung" : "Regulärer BKL";
+  let confirmation;
+  const matches=()=>confirmation?.value.trim().normalize("NFC")===exactName;
   showModal("BKL endgültig löschen?",
-    `${selected.name||"Unbenannt"}\n${type} · ${date}\nStatus: ${statusLabel(selected.status)}\n\nTeams, Buchungen, diesem BKL zugeordnete Ergebnisse und Galeriedateien werden gelöscht. Andere BKL, Nutzerkonten und gemeinsam genutzte Dateien bleiben erhalten. Nicht rückgängig zu machen.`,
+    `${exactName}\n${type} · ${date}\nStatus: ${statusLabel(selected.status)}\n\nTeams, Buchungen, diesem BKL zugeordnete Ergebnisse und Galeriedateien werden gelöscht. Andere BKL, Nutzerkonten und gemeinsam genutzte Dateien bleiben erhalten. Nicht rückgängig zu machen.`,
     [
       {label:"ABBRECHEN"},
-      {label:"ENDGÜLTIG LÖSCHEN",action:()=>deleteSelectedEvent(selected)}
+      {label:"ENDGÜLTIG LÖSCHEN",action:()=>{if(matches())void deleteSelectedEvent(selected);}}
     ]);
+  const body=$("modalText");
+  const label=document.createElement("label");
+  label.className="field-label";
+  label.textContent="Zur Bestätigung den exakten Veranstaltungsnamen eingeben";
+  confirmation=document.createElement("input");
+  confirmation.type="text";
+  confirmation.id="bklDeleteEventConfirmation";
+  confirmation.className="text-field";
+  confirmation.autocomplete="off";
+  confirmation.autocapitalize="off";
+  confirmation.spellcheck=false;
+  label.append(confirmation);
+  body.append(document.createElement("br"),label);
+  const submit=$("modalActions").lastElementChild;
+  submit.disabled=true;
+  confirmation.addEventListener("input",()=>{submit.disabled=!matches();});
 }
 let bklEventDeletionInProgress=false;
 async function deleteSelectedEvent(selected){
