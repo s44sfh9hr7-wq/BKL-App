@@ -93,6 +93,7 @@ scrim.addEventListener("click",closeMenu);
 const modal = $("modal");
 
 function showPage(page){
+  if(page!=="admin")window.bklAuditAdmin?.hide();
   document.querySelectorAll(".page").forEach(el=>el.classList.remove("active-page"));
   let target = $("homePage");
   if(page === "events") target = $("eventsPage");
@@ -800,6 +801,7 @@ function openGuidedPublish(){
     }}]);
 }
 function renderAdminRole(){
+  window.bklAuditAdmin?.checkContext();
   const roleLine=$("adminRoleLine"), system=$("systemAdminModule"), accounts=$("accountsAdminModule"), badge=$("globalRoleBadge");
   if(roleLine) roleLine.textContent = demoRole==="master" ? "Angemeldet als Master-Admin" : "Angemeldet als Orga-Team-Mitglied";
   if(badge){
@@ -827,6 +829,7 @@ document.querySelectorAll("[data-admin-module]").forEach(btn=>btn.addEventListen
   if(key==="sponsors"){ closeAdminPanels(); window.bklOpenSponsorAdmin(); return; }
   if(key==="results991" || key==="news991") return;
   if(key==="accounts"){ closeAdminPanels(); openAccountsAdmin(); return; }
+  if(key==="audit"){ closeAdminPanels(); window.bklAuditAdmin?.open(); return; }
   if(key==="system"){ closeAdminPanels(); openLegalDocumentAdmin(); return; }
   if(key==="event"){
     closeAdminPanels();
@@ -1929,6 +1932,7 @@ function jumpToPanel(panel){
 }
 function jumpToOpenAdminModule(){requestAnimationFrame(()=>requestAnimationFrame(()=>{const p=[...document.querySelectorAll(".admin-workspace")].find(x=>!x.classList.contains("hidden"));if(p)p.scrollIntoView({behavior:"smooth",block:"start"});}));}
 function closeAdminPanels(){
+  window.bklAuditAdmin?.hide();
   rulesOpenSeq++;rulesEditor=null;
   $("adminWorkspace")?.classList.add("hidden");
   $("eventAdminPanel")?.classList.add("hidden");
@@ -3381,3 +3385,102 @@ $("profilePasswordForm")?.addEventListener("submit",async e=>{
   status.textContent=error?"Passwortänderung fehlgeschlagen: "+error.message:"Passwort erfolgreich aktualisiert.";
   if(!error)$("profileNewPassword").value="";
 });
+
+;(()=>{
+// Local audit view candidate. A caller binds the existing Admin workspace and
+// server RPC. No raw detail JSON, write action, or guessed missing log entries.
+function mountAuditFeed({host,context,fetchRows,eventName=()=>null}){
+ const doc=host.ownerDocument, subject=context();
+ if(!subject?.userId||!['orga','master'].includes(subject.role))return;
+ let request=0;
+ const node=(tag,value='')=>{const el=doc.createElement(tag);el.textContent=value;return el;};
+ const root=node('section'),title=node('h2','Änderungsprotokoll'),help=node('p','Nach Datum, Kategorie, Aktion oder ausgewähltem BKL filtern. Die Liste ist schreibgeschützt.');
+ const scope=node('p',subject.role==='master'?'Hier stehen die bisher aufgezeichneten Renn- und Sicherheitsvorgänge.':'Hier stehen die bisher aufgezeichneten Rennvorgänge.');
+ const form=node('form'),status=node('p'),list=node('ol');
+ status.setAttribute('role','status');
+ const labels={rennen:'Rennbetrieb',sicherheit:'Sicherheit und Administration'};
+ root.className='payment-card';
+ form.style.display='grid';form.style.gap='.7rem';form.style.marginBlock='.8rem';
+ status.className='payment-meta';
+ list.style.overflowWrap='anywhere';
+ root.append(title,scope,help,form,status,list);host.replaceChildren(root);
+ function addField(label,el){const group=node('label',label+' ');group.append(el);form.append(group);return el;}
+ function input(label,type){const el=node('input');el.type=type;el.className='text-field';return addField(label,el);}
+ const since=input('Ab','date'),until=input('Bis einschließlich','date'),action=input('Aktion','search');
+ const eventOnly=input('Nur ausgewählter BKL','checkbox');eventOnly.disabled=!subject.eventId;
+ const categories=addField('Kategorie',node('select'));
+ for(const [key,value] of [['','Alle'],...Object.entries(labels).filter(([k])=>k!=='sicherheit'||subject.role==='master')]){
+  const option=node('option',value);option.value=key;categories.append(option);
+ }
+ const submit=node('button','Protokoll anzeigen');submit.type='submit';submit.className='btn btn-orange';form.append(submit);
+ const still=()=>{const c=context();return root.isConnected&&c?.userId===subject.userId&&c?.role===subject.role&&c?.eventId===subject.eventId;};
+ async function load(e){
+  e?.preventDefault();if(!still())return;
+  const id=++request;
+  list.replaceChildren();status.textContent='Protokoll wird geladen …';submit.disabled=true;
+  const p={p_since:since.value||null,p_until:null,p_category:categories.value||null,p_action:action.value.trim()||null,p_event:eventOnly.checked?subject.eventId:null,p_limit:100};
+  if(until.value){const d=new Date(until.value+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+1);p.p_until=d.toISOString().slice(0,10);}
+  try{
+   if(since.value&&until.value&&since.value>until.value){
+    status.textContent='Das Bis-Datum liegt vor dem Ab-Datum.';return;
+   }
+   const rows=await fetchRows(p);
+   if(id!==request||!still())return;
+   if(!Array.isArray(rows))throw new Error('Daten nicht verfügbar');
+   for(const row of rows){
+    if(!row||!Object.hasOwn(labels,row.category)||subject.role!=='master'&&row.category==='sicherheit')continue;
+    const li=node('li'),date=new Date(row.happened_at);
+    const time=Number.isFinite(date.getTime())?date.toLocaleString('de-DE',{timeZone:'Europe/Berlin'}):'Zeit unbekannt';
+    li.append(node('strong',String(row.action||'Aktion')),node('p',time+' · '+labels[row.category]));
+    const title=row.event_id&&eventName(row.event_id);
+    if(title)li.append(node('p',title));
+    if(subject.role==='master'&&row.actor_id)li.append(node('small','Ausführendes Konto: '+row.actor_id));
+    list.append(li);
+   }
+   status.textContent=list.childElementCount?
+     list.childElementCount+' Einträge angezeigt'+(rows.length===100?' (höchstens 100)':'')+'.':
+     'Keine Protokolleinträge für diese Auswahl.';
+  }catch{
+   if(id===request&&still())status.textContent='Protokoll konnte nicht geladen werden. Bitte erneut versuchen.';
+  }finally{if(id===request&&still())submit.disabled=false;}
+ }
+ form.addEventListener('submit',load);
+ void load();
+ return {hide(){++request;root.remove();}};
+}
+
+let mounted=null, subject=null;
+function context(){
+ if(!demoLoggedIn||!currentAuthUser?.id||!isOrganizerRole()||currentProfile?.account_locked||
+    !$("adminPage")?.classList.contains("active-page"))return null;
+ return {userId:currentAuthUser.id,role:demoRole,eventId:eventData?._dbId||null};
+}
+function hide(){
+ if(!mounted)return;
+ mounted.hide();mounted=null;subject=null;
+ $("adminWorkspace")?.classList.add("hidden");
+}
+function checkContext(){
+ if(!subject)return;
+ const c=context();
+ if(!c||c.userId!==subject.userId||c.role!==subject.role||c.eventId!==subject.eventId)hide();
+}
+function open(){
+ const c=context(),host=$("adminWorkspace");
+ if(!c||!host)return;
+ hide();subject=c;
+ mounted=mountAuditFeed({host,context,
+  eventName:id=>[eventData,...(window.BKL_EVENT_CACHE||[])].find(e=>e?._dbId===id)?.name,
+  async fetchRows(filters){
+   if(!window.bklSupabase)throw new Error("Nicht verbunden");
+   const {data,error}=await window.bklSupabase.rpc("bkl_admin_audit_feed",filters);
+   if(error)throw error;
+   return data;
+  }
+ });
+ host.classList.remove("hidden");
+ jumpToPanel(host);
+}
+window.bklAuditAdmin={open,hide,checkContext};
+
+})();
