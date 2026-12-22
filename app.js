@@ -138,6 +138,7 @@ function showPage(page){
   if(page === "scanner") target = $("scannerPage");
   if(page === "gallery-moderation") target = $("galleryModerationPage");
   target.classList.add("active-page");
+  if(page==="participation")void updatePublicRegistration();
   if(page==="current-event")bklRenderStartMap(publicEvent());
   window.scrollTo({top:0, behavior:"smooth"});
   document.querySelectorAll(".bottom-nav button").forEach(b=>b.classList.remove("active"));
@@ -2808,7 +2809,18 @@ function upd(){const l=$("moderationList"),c=$("pendingCount");if(l&&c)c.textCon
 document.querySelectorAll(".approve-photo,.reject-photo").forEach(b=>b.addEventListener("click",()=>{const c=b.closest(".moderation-card");c.classList.add("done");c.querySelector(".moderation-actions").innerHTML=b.classList.contains("approve-photo")?"<strong style='color:#76d680'>FREIGEGEBEN ✓</strong>":"<strong style='color:#c47474'>ABGELEHNT</strong>";upd()}));upd();
 
 
-// One server response controls both signup entry points and the team progress display.
+// Public signup labels, entry points and capacity share one server response.
+function formatRegistrationDate(v){
+  const m=String(v||"").match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/);
+  return m?`${m[3]}.${m[2]}.${m[1]}, ${m[4]} Uhr`:"";
+}
+function publicRegistrationLabel(status,ev){
+  if(status==="published"){
+    const opening=formatRegistrationDate(ev?.regOpen);
+    return opening?`ANMELDUNG ÖFFNET AM ${opening.toUpperCase()}`:"ANMELDESTART NOCH NICHT FESTGELEGT";
+  }
+  return statusLabel(status);
+}
 async function updatePublicRegistration(ev=publicEvent(),rerender=false){
   const seq=(updatePublicRegistration.seq||0)+1;
   updatePublicRegistration.seq=seq;
@@ -2817,6 +2829,15 @@ async function updatePublicRegistration(ev=publicEvent(),rerender=false){
     $("detailEventActions")?.classList.toggle("hidden",!open);
     $("detailEventFinalSignup")?.classList.toggle("hidden",!open);
     document.querySelector('#homeEventActions [data-page="signup"]')?.classList.toggle("hidden",!open);
+    document.querySelectorAll("[data-bkl-registration-action]").forEach(button=>button.disabled=!open);
+  };
+  const setStatus=(label,open=false)=>{
+    for(const id of ["nextEventStatus","detailEventStatus","participationRegistrationStatus"]){
+      const badge=$(id);if(!badge)continue;
+      if(badge.textContent!==label)badge.textContent=label;
+      badge.classList.toggle("event-status-open",open);
+      badge.classList.toggle("event-status-done",!open);
+    }
   };
   const progress=document.querySelector('.team-progress');
   const counter=progress?.querySelector('.team-progress-top strong');
@@ -2839,22 +2860,19 @@ async function updatePublicRegistration(ev=publicEvent(),rerender=false){
   };
   if(rerender||updatePublicRegistration.event!==eventId||!eligible){
     apply(false);
+    setStatus(eligible?"ANMELDESTATUS WIRD GEPRÜFT":"KEINE VERANSTALTUNG");
     countUI(null,eligible&&number(Number(ev.teamLimit))?Number(ev.teamLimit):null);
     if(free)free.textContent='';
   }
   updatePublicRegistration.event=eventId;
   if(!eligible)return;
   const isCurrent=()=>seq===updatePublicRegistration.seq&&publicEvent()?._dbId===eventId;
-  const setStatus=label=>{
-    if($("nextEventStatus"))$("nextEventStatus").textContent=label;
-    if($("detailEventStatus"))$("detailEventStatus").textContent=label;
-  };
   const unavailable=()=>{
     if(!isCurrent())return;
     apply(false);
     countUI(null,number(Number(ev.teamLimit))?Number(ev.teamLimit):null);
     if(free)free.textContent='';
-    if(ev.status!=="running")setStatus('Anmeldestatus derzeit nicht verfügbar');
+    setStatus(ev.status==="running"?"BKL LÄUFT":"ANMELDESTATUS DERZEIT NICHT VERFÜGBAR");
   };
   try{
     if(!window.bklSupabase){unavailable();return;}
@@ -2866,8 +2884,10 @@ async function updatePublicRegistration(ev=publicEvent(),rerender=false){
     const open=data.status==="registration-open";
     // A response without a positive bookable count may open the button only when no limit is set.
     const bookable=number(data.bookable)&&data.bookable>0;
-    apply(open&&(data.team_limit===null||bookable));
-    setStatus(statusLabel(data.status));
+    const available=open&&(data.team_limit===null||bookable);
+    if(open&&!available){unavailable();return;}
+    apply(available);
+    setStatus(publicRegistrationLabel(data.status,ev),available);
     countUI(data.confirmed,number(data.team_limit)?data.team_limit:null);
     if(free)free.textContent=data.at_capacity===true&&data.status==="registration-closed"
       ? 'Alle Teamplätze belegt'
@@ -2920,10 +2940,8 @@ function renderPublicEventUI(){
 
   if(has){
     if($("nextEventName")) $("nextEventName").textContent=ev.name;
-    if($("nextEventStatus")) $("nextEventStatus").textContent=statusLabel(ev.status);
     if($("nextEventDate")) $("nextEventDate").textContent="📅 "+formatEventDate(ev);
     if($("nextEventLocation")) $("nextEventLocation").textContent="📍 "+(ev.location||"––");
-    if($("detailEventStatus")) $("detailEventStatus").textContent=ev.type==="test" ? "🧪 TESTVERANSTALTUNG" : statusLabel(ev.status);
     if($("detailEventName")) $("detailEventName").textContent=ev.name;
     if($("detailEventDateTime")) $("detailEventDateTime").textContent=formatEventDate(ev);
     if($("detailFactDate")) $("detailFactDate").textContent=formatEventDate(ev,false);
@@ -2931,7 +2949,6 @@ function renderPublicEventUI(){
     if($("detailFactLocation")) $("detailFactLocation").textContent=ev.location||"––";
     if($("detailFactDistance")) $("detailFactDistance").textContent=ev.distance ? `ca. ${ev.distance} km` : "––";
     if($("detailFactFee")) $("detailFactFee").textContent=`${Number(ev.fee||0).toLocaleString("de-DE")} € / ${ev.feeMode==="team"?"Team":"Person"}`;
-    const formatRegistrationDate=v=>{const m=String(v||"").match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/);return m?`${m[3]}.${m[2]}.${m[1]}, ${m[4]} Uhr`:"";};
     const regText=ev.regOpen&&ev.regClose?`${formatRegistrationDate(ev.regOpen)} – ${formatRegistrationDate(ev.regClose)}`:ev.regOpen?`Ab ${formatRegistrationDate(ev.regOpen)}`:ev.regClose?`Bis ${formatRegistrationDate(ev.regClose)}`:"Termin folgt";
     if($("detailFactRegistration")) $("detailFactRegistration").textContent=regText;
     if($("detailFactTeamLimit")) $("detailFactTeamLimit").textContent=Number(ev.teamLimit)>0?`max. ${Number(ev.teamLimit)} Teams`:"noch festzulegen";

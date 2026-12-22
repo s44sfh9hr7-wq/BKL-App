@@ -116,7 +116,7 @@
       <button id="nextEventCard" class="event-card event-card-featured hidden" data-page="current-event">
         <div class="event-card-image">
           <img src="assets/bkl-banner.jpeg" alt="BKL 2027 – Bierkistenlauf Polch" />
-          <span id="nextEventStatus" class="event-status event-status-open">ANMELDUNG GEÖFFNET</span>
+          <span id="nextEventStatus" class="event-status event-status-done">ANMELDESTATUS WIRD GEPRÜFT</span>
         </div>
         <div class="event-card-content">
           <span id="nextEventKicker" class="event-kicker">NÄCHSTER BKL</span>
@@ -158,7 +158,7 @@
       <img src="assets/bkl-banner.jpeg" alt="BKL 2027 – Bierkistenlauf Polch" />
       <div class="event-detail-overlay"></div>
       <div class="event-detail-copy">
-        <span id="detailEventStatus" class="event-status event-status-open">––</span>
+        <span id="detailEventStatus" class="event-status event-status-done">ANMELDESTATUS WIRD GEPRÜFT</span>
         <h1 id="detailEventName">BKL</h1>
         <h2>BIERKISTENLAUF <strong>POLCH</strong></h2>
         <p id="detailEventDateTime">––</p>
@@ -283,7 +283,7 @@
   <main id="participationPage" class="page">
     <section class="account-page-head"><span class="eyebrow">BKL 2027</span><h1>TEILNAHME</h1><p>Wie möchtest du beim Bierkistenlauf Polch teilnehmen?</p></section>
     <section class="participation-container">
-      <div class="participation-intro"><span class="event-status event-status-open">ANMELDUNG GEÖFFNET</span><h2>DEIN WEG INS TEAM</h2><p>Du möchtest beim BKL 2027 teilnehmen? Gründe ein neues Team, tritt einem bestehenden Team per Einladung oder Team-Code bei oder suche nach einem Team und stelle eine Beitrittsanfrage.</p></div>
+      <div class="participation-intro"><span id="participationRegistrationStatus" class="event-status event-status-done" aria-live="polite">ANMELDESTATUS WIRD GEPRÜFT</span><h2>DEIN WEG INS TEAM</h2><p>Du möchtest beim BKL 2027 teilnehmen? Gründe ein neues Team, tritt einem bestehenden Team per Einladung oder Team-Code bei oder suche nach einem Team und stelle eine Beitrittsanfrage.</p></div>
       <div class="participation-choice-grid">
         <button id="bklOwnTeamCard" type="button" class="participation-card participation-card-wide bkl-own-team-card" data-page="team" hidden>
           <span class="bkl-team-kicker">Mein Team</span>
@@ -292,9 +292,9 @@
           <strong>Zum Team →</strong>
         </button>
         <section id="bklParticipationInvitations" class="bkl-invitation-list participation-card-wide" aria-label="Teameinladungen" hidden></section>
-        <button class="participation-card" onclick="bklCreateTeam()"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><h3>NEUES TEAM GRÜNDEN</h3><p>Du wirst Teamkapitän und kannst weitere Teilnehmer einladen.</p><strong>TEAM ERSTELLEN →</strong></button>
-        <button class="participation-card" onclick="bklJoinCode()"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="8" cy="12" r="4"/><path d="M12 12h8m-3 0v3m3-3v2"/></svg><h3>TEAM BEITRETEN</h3><p>Nutze einen Einladungslink oder einen Team-Code.</p><strong>CODE EINGEBEN →</strong></button>
-        <button class="participation-card participation-card-wide" onclick="bklFindTeams()"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg><h3>TEAM SUCHEN</h3><p>Suche ein freigegebenes Team nach Namen und sende dem Teamkapitän eine Beitrittsanfrage.</p><strong>TEAM SUCHEN →</strong></button>
+        <button class="participation-card" data-bkl-registration-action disabled onclick="bklCreateTeam()"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><h3>NEUES TEAM GRÜNDEN</h3><p>Du wirst Teamkapitän und kannst weitere Teilnehmer einladen.</p><strong>TEAM ERSTELLEN →</strong></button>
+        <button class="participation-card" data-bkl-registration-action disabled onclick="bklJoinCode()"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="8" cy="12" r="4"/><path d="M12 12h8m-3 0v3m3-3v2"/></svg><h3>TEAM BEITRETEN</h3><p>Nutze einen Einladungslink oder einen Team-Code.</p><strong>CODE EINGEBEN →</strong></button>
+        <button class="participation-card participation-card-wide" data-bkl-registration-action disabled onclick="bklFindTeams()"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg><h3>TEAM SUCHEN</h3><p>Suche ein freigegebenes Team nach Namen und sende dem Teamkapitän eine Beitrittsanfrage.</p><strong>TEAM SUCHEN →</strong></button>
       </div>
       <div class="participation-note"><b>WICHTIG</b><p>Ein BKL-Konto allein macht dich noch nicht zum Teilnehmer. Erst nach Teambeitritt und vollständiger persönlicher Anmeldung wird dein Teilnehmerstatus aktiv.</p></div>
     </section>
@@ -789,7 +789,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./assets/bkl-qr-core.js"></script>
 <script src="./supabase-config.js"></script>
-<script src="app.js?v=1.0-auth-redirect-1"></script>
+<script src="app.js?v=1.0-registration-window-1"></script>
 <script src="registration-status.js?v=1.0"></script>
 <script src="race-v0987.js?v=1.0"></script>
 <script src="sponsors-v0989.js?v=1.0"></script>
