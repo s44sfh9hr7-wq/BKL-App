@@ -5,7 +5,9 @@ const response = (data,status=200) => Response.json(data,{status});
 export function createWorker({env,fetchRpc,createTransport}) {
   return async req => {
     const token=env("BKL_REGULAR_MAIL_WORKER_TOKEN");
-    if(req.method!=="POST"||!token||req.headers.get("x-bkl-worker-token")!==token)
+    const manual=!!token&&req.headers.get("x-bkl-worker-token")===token;
+    const scheduled=req.headers.get("x-bkl-scheduled-request");
+    if(req.method!=="POST"||(!manual&&!/^[a-f0-9]{64}$/.test(scheduled||"")))
       return response({error:"unauthorized"},401);
     if(env("BKL_REGULAR_MAIL_ENABLED")!=="true")
       return response({error:"regular_dispatch_disabled"},503);
@@ -35,6 +37,10 @@ export function createWorker({env,fetchRpc,createTransport}) {
     };
     let sent=0,failed=0,rows;
     try {
+      if(!manual){
+        const valid=await rpc("bkl_redeem_regular_scheduled_request",{p_event:eventId,p_token:scheduled});
+        if(valid!==true){transport.close?.();return response({error:"invalid_scheduled_request"},401);}
+      }
       rows=await rpc("bkl_claim_regular_confirmation_mail",{p_event_id:eventId});
       if(!Array.isArray(rows)||rows.length>5) throw Error("unexpected_queue_response");
     } catch {

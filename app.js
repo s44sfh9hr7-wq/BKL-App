@@ -1142,15 +1142,47 @@ async function bklPaymentRpc(eventId, details={}){
  if(error)throw new Error(error.message);
  return Array.isArray(data)?data:[];
 }
+async function loadPaymentReleaseState(eventId,actor,seq,box){
+ if(!box||!paymentContext(eventId,actor))return;
+ box.textContent="Versandfreigabe wird geprüft …";
+ const read=async enable=>{
+  const {data,error}=await window.bklSupabase.rpc("bkl_regular_payment_release_state",{p_event:eventId,p_enable:enable});
+  if(error)throw new Error(error.message);
+  if(!data||data.event_id!==eventId||typeof data.enabled!=="boolean")throw new Error("Unklare Versandfreigabe.");
+  return data;
+ };
+ const current=()=>seq===paymentRequestSequence&&paymentContext(eventId,actor)&&box.isConnected;
+ try{
+  const state=await read(false);if(!current())return;
+  box.innerHTML='<h3>ZAHLUNG & AUTOMATISCHER MAILVERSAND</h3><p role="status">'+
+    (state.enabled?"Für diesen BKL freigeschaltet. Bei vollständigem Startgeld wird die Teilnahme bestätigt und die Bestätigung pro aktivem Mitglied eingeplant.":state.scheduler_ready?"Noch nicht freigeschaltet.":"Automatischer Versanddienst noch nicht bereit.")+'</p>';
+  if(demoRole==="master"&&state.can_enable===true){
+    const button=document.createElement("button");button.className="btn btn-orange";
+    button.textContent="ZAHLUNGSBUCHUNG UND BESTÄTIGUNGSMAILS FREIGEBEN";box.appendChild(button);
+    button.onclick=()=>{
+      if(!current()||button.disabled||demoRole!=="master")return;
+      showModal("Zahlung und Bestätigungsmails aktivieren?", "Für "+String(state.event_name||"diesen BKL")+" werden bei vollständigem Startgeld automatisch Bestätigungsmails an alle aktiven Teammitglieder eingeplant.",[
+        {label:"ABBRECHEN"},{label:"FREIGEBEN",action:async()=>{
+          modal.close();if(!current()||!button.isConnected||button.disabled||demoRole!=="master")return;
+          button.disabled=true;
+          try{const updated=await read(true);if(!updated.enabled)throw new Error("Freigabe nicht bestätigt.");if(current())await openServerPaymentAdmin();}
+          catch(e){if(current()){box.querySelector("[role=status]").textContent="Freigabe nicht erteilt: "+e.message;button.disabled=false;}}
+        }}]);
+    };
+  }
+ }catch(e){if(current())box.textContent="Versandfreigabe nicht verfügbar: "+e.message;}
+}
 async function openServerPaymentAdmin(){setTimeout(jumpToOpenAdminModule,0);
  $("adminWorkspace")?.classList.add("hidden");$("eventAdminPanel")?.classList.add("hidden");$("teamAdminPanel")?.classList.add("hidden");
  $("paymentAdminPanel")?.classList.remove("hidden");$("paymentAdminDetail")?.classList.add("hidden");
  const list=$("paymentAdminList");list?.classList.remove("hidden");
+ $("paymentReleaseControls")?.remove();const releaseBox=document.createElement("section");releaseBox.id="paymentReleaseControls";releaseBox.className="payment-card";releaseBox.setAttribute("aria-live","polite");list?.before(releaseBox);
  if(list)list.textContent="Lade die eingereichten Teams …";
  const seq=++paymentRequestSequence, id=eventData?._dbId,actor=currentAuthUser?.id;
  paymentTeams=[];paymentSearchState=null;paymentSearchActor=null;
  try{
   if(!paymentContext(id,actor)){if(list)list.textContent="Wähle zuerst einen regulären BKL aus. Testzahlungen findest du im privaten Probelauf.";return;}
+  await loadPaymentReleaseState(id,actor,seq,releaseBox);
   const rows=await bklPaymentRpc(id);
   if(seq!==paymentRequestSequence||!paymentContext(id,actor))return;
   paymentTeams=rows;paymentSearchState=id;paymentSearchActor=actor;renderPaymentTeams();
