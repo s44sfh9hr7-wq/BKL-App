@@ -648,7 +648,7 @@ function bklSetupProgress(){
   const p=eventData.setupProgress||{};
   let n=0;
   for(let i=0;i<BKL_SETUP_STEPS.length;i++){
-    if(p[BKL_SETUP_STEPS[i].key]) n++; else break;
+    if(p[BKL_SETUP_STEPS[i].key] && !(BKL_SETUP_STEPS[i].key==="checkpoints"&&hasUnsavedRoute())) n++; else break;
   }
   return n;
 }
@@ -711,9 +711,9 @@ function openSetupStep(key){
   handleAdminModule(step.module);
   setTimeout(()=>{const el=document.querySelector(`[data-setup-complete="${key}"]`);el?.scrollIntoView({behavior:"smooth",block:"center"});},180);
 }
-function setupStepDone(key){return !!(eventData?.setupProgress||{})[key]}
+function setupStepDone(key){return !!(eventData?.setupProgress||{})[key]&&!(key==="checkpoints"&&hasUnsavedRoute())}
 function refreshSetupButtons(){
- document.querySelectorAll("[data-setup-complete]").forEach(btn=>{const key=btn.dataset.setupComplete,done=setupStepDone(key);btn.disabled=done;btn.textContent=done?"✓ SCHRITT ABGESCHLOSSEN":"SCHRITT SPEICHERN & ABSCHLIESSEN";});
+ document.querySelectorAll("[data-setup-complete]").forEach(btn=>{const key=btn.dataset.setupComplete,done=setupStepDone(key);btn.disabled=done||(key==="checkpoints"&&(!routeSetupMayEdit()||bklSetupInFlight.has(eventData?._dbId)));btn.textContent=done?"✓ SCHRITT ABGESCHLOSSEN":"SCHRITT SPEICHERN & ABSCHLIESSEN";});
 }
 function invalidateSetupStep(key,also=[]){
  if(!eventData?._dbId)return; eventData.setupProgress={...(eventData.setupProgress||{}),[key]:false}; also.forEach(k=>eventData.setupProgress[k]=false);
@@ -723,7 +723,7 @@ document.querySelectorAll("[data-setup-complete]").forEach(btn=>btn.addEventList
 function validateSetupStep(key){
   if(key==="route" && !eventData?.routeMap?.url) return "Bitte zuerst eine Streckenkarte hochladen oder aus der Bibliothek auswählen.";
   if(key==="checkpoints"){
-    if(!routeData?.checkpoints?.length || !routeData?.target) return "Bitte mindestens einen Checkpoint und das Ziel vollständig anlegen.";
+    if(!routeData?.checkpoints?.length) return "Bitte mindestens einen Checkpoint und das Ziel vollständig anlegen.";
     const placed=(mapData?.checkpoints||[]).filter(x=>x.routeId);
     const linked=new Set(placed.map(x=>x.routeId));
     const missing=routeData.checkpoints.filter(c=>!linked.has(c.id));
@@ -756,7 +756,7 @@ async function completeBklSetupStep(key){
   const problem=validateSetupStep(key); if(problem){showModal("Schritt noch nicht vollständig",problem,[{label:"OK"}]);return;}
   bklSetupInFlight.add(id);
   try{
-    if(key==="checkpoints"){writeCheckpointConfigToEvent();await syncRouteQrTokens();}
+    if(key==="checkpoints"){await saveCheckpointSetup(ev);return;}
     if(key==="bonus"){writeBonusConfigToEvent();await syncBonusQrTokens();}
     if(eventData?._dbId!==id)return;
     await saveSharedEventData({...ev,setupProgress:{...(ev.setupProgress||{}),[key]:true}});
@@ -765,9 +765,9 @@ async function completeBklSetupStep(key){
     refreshSetupButtons();
     returnToBklSetupGuide(id);
   }catch(e){
-    if(eventData?._dbId===id)
+    if(eventData===ev&&(key!=="checkpoints"||routeQrAdminCurrent(ev)))
       showModal("Speichern nicht möglich","Der Fortschritt konnte nicht gespeichert werden: "+e.message,[{label:"OK"}]);
-  }finally{bklSetupInFlight.delete(id);}
+  }finally{bklSetupInFlight.delete(id);if(key==="checkpoints"&&eventData?._dbId===id)refreshSetupButtons();}
 }
 function addSetupCompleteButton(panel,key){
   if(!panel || (eventData?.setupProgress||{})[key]) return;
@@ -1409,6 +1409,8 @@ function renderCurrentRouteMap(){
 }
 async function selectRouteMap(map){
  if(!eventData?._dbId)return;
+ const prev=eventData.routeMap;
+ if(prev?.url===map.url&&prev?.path===map.path)return;
  eventData.routeMap=map; eventData.setupProgress={...(eventData.setupProgress||{}),route:false,checkpoints:false,bonus:false};
  await saveSharedEventData(eventData); renderCurrentRouteMap(); syncEventOverview(); applyEventRouteMap();
  showModal("Streckenkarte übernommen","Die Karte wurde diesem BKL zugeordnet. Checkpoint- und Bonuspositionen müssen anschließend geprüft und erneut abgeschlossen werden.",[{label:"OK"}]);
@@ -1443,23 +1445,70 @@ function applyEventRouteMap(){
 }
 $("routeMapUploadBtn")?.addEventListener("click",uploadRouteMap);
 
-const ROUTE_KEY="bkl-v085-route";let routeData;
+let routeData, routeDraft=null;
 function newToken(){let a=new Uint8Array(18);crypto.getRandomValues(a);return [...a].map(x=>x.toString(16).padStart(2,"0")).join("")}
-function saveRoute(){localStorage.setItem(ROUTE_KEY,JSON.stringify(routeData))}
-function loadRoute(){try{routeData=JSON.parse(localStorage.getItem(ROUTE_KEY))}catch(e){}if(!routeData)routeData={checkpoints:[1,2,3].map(n=>({id:"cp"+n,name:"Checkpoint "+n,location:"Streckenpunkt "+n,token:newToken()})),target:newToken()};saveRoute()}
-function openRouteAdmin(){$("routeAdminPanel").classList.remove("hidden");$("qrView").classList.add("hidden");renderRoute();renderSetupMap();applyEventRouteMap();refreshSetupButtons();jumpToPanel($("routeAdminPanel"))}
+function routeSetupMayEdit(){
+ return demoLoggedIn&&isOrganizerRole()&&!!eventData?._dbId&&
+   ["draft","published","registration-open","registration-closed"].includes(eventData.status)&&!eventData.actualStart&&
+   eventData.setupProgress?.route===true;
+}
+function hasUnsavedRoute(){
+ return !!routeDraft?.dirty&&routeDraft.eventId===eventData?._dbId&&routeDraft.viewer===currentAuthUser?.id;
+}
+function routeEditorAvailable(){
+ return routeSetupMayEdit()&&routeQrAdminCurrent(eventData)&&!bklSetupInFlight.has(eventData._dbId)&&!routeQrPending.has(eventData._dbId);
+}
+function markRouteEdited(){
+ if(!routeDraft||routeDraft.eventId!==eventData?._dbId)return;
+ routeDraft.dirty=true;
+ ++routeQrViewGeneration;
+ $("qrView")?.classList.add("hidden");
+ refreshSetupButtons();
+ syncAdminModuleVisibility();
+}
+function openRouteAdmin(){loadEventCheckpointConfig();++routeQrViewGeneration;$("routeAdminPanel").classList.remove("hidden");$("qrView").classList.add("hidden");renderRoute();renderSetupMap();applyEventRouteMap();refreshSetupButtons();jumpToPanel($("routeAdminPanel"))}
 function renderRoute(){
  $("cpCount").textContent=routeData.checkpoints.length+" CHECKPOINTS";
- if($("cpDesiredCount"))$("cpDesiredCount").value=routeData.checkpoints.length;
- $("cpList").innerHTML=routeData.checkpoints.map((c,i)=>{const placed=(mapData?.checkpoints||[]).some(m=>m.routeId===c.id);return `<div class="cp-card"><b>${i+1}</b><div><input data-n="${c.id}" value="${escapeHtml(c.name)}"><input data-l="${c.id}" value="${escapeHtml(c.location||"")}" placeholder="Standort / Hinweis (optional)"><small>Token · ${c.token.slice(0,10)}… · Position ${placed?"✓ gesetzt":"✕ offen"}</small></div><div><button class="mini-action" data-q="${c.id}">QR</button><button class="mini-action" data-pos="${c.id}">${placed?"POSITION VERSCHIEBEN":"POSITION SETZEN"}</button><button class="mini-action" data-u="${c.id}" ${i<1?"disabled":""}>↑</button><button class="mini-action" data-d="${c.id}" ${i===routeData.checkpoints.length-1?"disabled":""}>↓</button><button class="mini-action" data-r="${c.id}">QR NEU</button></div></div>`}).join("");
+ if($("cpDesiredCount")){$("cpDesiredCount").value=routeData.checkpoints.length;$("cpDesiredCount").disabled=!routeSetupMayEdit();}
+ if($("generateAllCheckpointQr"))$("generateAllCheckpointQr").textContent="ALLE CHECKPOINT-QR-CODES ERSETZEN";
+ $("cpList").innerHTML=routeData.checkpoints.map((c,i)=>{const placed=(mapData?.checkpoints||[]).some(m=>m.routeId===c.id);return `<div class="cp-card"><b>${i+1}</b><div><input data-n="${c.id}" value="${escapeHtml(c.name)}"><input data-l="${c.id}" value="${escapeHtml(c.location||"")}" placeholder="Standort / Hinweis (optional)"><small>${c.token&&!hasUnsavedRoute()?"QR-Code vorhanden":"QR-Code nach dem Speichern"} · Position ${placed?"✓ gesetzt":"✕ offen"}</small></div><div><button class="mini-action" data-q="${c.id}">QR</button><button class="mini-action" data-pos="${c.id}">${placed?"POSITION VERSCHIEBEN":"POSITION SETZEN"}</button><button class="mini-action" data-u="${c.id}" ${i<1?"disabled":""}>↑</button><button class="mini-action" data-d="${c.id}" ${i===routeData.checkpoints.length-1?"disabled":""}>↓</button><button class="mini-action" data-r="${c.id}">QR NEU</button></div></div>`}).join("");
  document.querySelectorAll("[data-n]").forEach(e=>e.onchange=()=>editCp(e.dataset.n,"name",e.value));document.querySelectorAll("[data-l]").forEach(e=>e.onchange=()=>editCp(e.dataset.l,"location",e.value));
  document.querySelectorAll("[data-time]").forEach(e=>e.onchange=()=>setB(e.dataset.time,"timeLimitSeconds",Math.max(1,Math.min(3600,Math.round(Number(e.value)||30)))));document.querySelectorAll("[data-q]").forEach(e=>e.onclick=()=>showQR(e.dataset.q));document.querySelectorAll("[data-pos]").forEach(e=>e.onclick=()=>beginCheckpointPosition(e.dataset.pos));document.querySelectorAll("[data-u]").forEach(e=>e.onclick=()=>moveCp(e.dataset.u,-1));document.querySelectorAll("[data-d]").forEach(e=>e.onclick=()=>moveCp(e.dataset.d,1));document.querySelectorAll("[data-r]").forEach(e=>e.onclick=()=>regenCp(e.dataset.r));
 }
-function editCp(id,k,v){let c=routeData.checkpoints.find(x=>x.id===id);if(c){c[k]=v.trim();saveRoute();invalidateSetupStep("checkpoints",["bonus"])}}
-function moveCp(id,d){let i=routeData.checkpoints.findIndex(x=>x.id===id),j=i+d;if(j<0||j>=routeData.checkpoints.length)return;[routeData.checkpoints[i],routeData.checkpoints[j]]=[routeData.checkpoints[j],routeData.checkpoints[i]];saveRoute();invalidateSetupStep("checkpoints",["bonus"]);renderRoute()}
-function regenCp(id){let c=routeData.checkpoints.find(x=>x.id===id);showModal("QR neu erzeugen?",`Der bisherige Code für „${c.name}“ wird ungültig.`,[{label:"ABBRECHEN"},{label:"NEU ERZEUGEN",onClick:()=>{c.token=newToken();saveRoute();invalidateSetupStep("checkpoints",["bonus"]);renderRoute();showQR(id)}}])}
-function setCheckpointCount(value){const n=Math.max(1,Math.min(30,Number(value)||1));while(routeData.checkpoints.length<n){const i=routeData.checkpoints.length+1;routeData.checkpoints.push({id:"cp-"+crypto.randomUUID(),name:"Checkpoint "+i,location:"",token:newToken()})}if(routeData.checkpoints.length>n){const removed=new Set(routeData.checkpoints.slice(n).map(c=>c.id));routeData.checkpoints=routeData.checkpoints.slice(0,n);mapData.checkpoints=(mapData.checkpoints||[]).filter(m=>!removed.has(m.routeId))}saveRoute();saveMap();invalidateSetupStep("checkpoints",["bonus"]);renderRoute();renderSetupMap()}
-function beginCheckpointPosition(routeId){const cp=routeData.checkpoints.find(c=>c.id===routeId);if(!cp)return;let point=(mapData.checkpoints||[]).find(m=>m.routeId===routeId);if(!point){point={id:"map-"+routeId,name:cp.name,x:50,y:50,routeId};mapData.checkpoints.push(point)}else point.name=cp.name;mapData.selected=point.id;saveMap();beginSetupMap(point.id);$("setupMapEditor")?.scrollIntoView({behavior:"smooth",block:"center"})}
+function editCp(id,k,v){
+ const c=routeData.checkpoints.find(x=>x.id===id);
+ if(!routeEditorAvailable()||!c||c[k]===v.trim())return;
+ c[k]=v.trim();markRouteEdited();
+}
+function moveCp(id,d){
+ if(!routeEditorAvailable())return;
+ const i=routeData.checkpoints.findIndex(x=>x.id===id),j=i+d;
+ if(i<0||j<0||j>=routeData.checkpoints.length)return;
+ [routeData.checkpoints[i],routeData.checkpoints[j]]=[routeData.checkpoints[j],routeData.checkpoints[i]];
+ markRouteEdited();renderRoute();
+}
+function regenCp(id){confirmRouteQrReplacement("checkpoint",id)}
+function setCheckpointCount(value){
+ if(!routeEditorAvailable()){renderRoute();return;}
+ const n=Math.max(1,Math.min(30,Math.floor(Number(value)||1)));
+ if(n===routeData.checkpoints.length){renderRoute();return;}
+ while(routeData.checkpoints.length<n){
+  const i=routeData.checkpoints.length+1;
+  routeData.checkpoints.push({id:"cp-"+crypto.randomUUID(),name:"Checkpoint "+i,location:"",token:null});
+ }
+ if(routeData.checkpoints.length>n){
+  const removed=new Set(routeData.checkpoints.slice(n).map(c=>c.id));
+  routeData.checkpoints=routeData.checkpoints.slice(0,n);
+  mapData.checkpoints=mapData.checkpoints.filter(m=>!removed.has(m.routeId));
+  if(!mapData.checkpoints.some(m=>m.id===mapData.selected)&&mapData.selected!=="target")mapData.selected=null;
+ }
+ stopSetupMap();markRouteEdited();renderRoute();renderSetupMap();
+}
+function beginCheckpointPosition(routeId){
+ if(!routeEditorAvailable()||!routeData.checkpoints.some(c=>c.id===routeId))return;
+ beginSetupMap(mapData.checkpoints.find(p=>p.routeId===routeId)?.id||"map-"+routeId);
+ $("setupMapEditor")?.scrollIntoView({behavior:"smooth",block:"center"});
+}
 function qrPayload(token){
   return "https://s44sfh9hr7-wq.github.io/BKL-App/?scan="+encodeURIComponent(token);
 }
@@ -1491,12 +1540,115 @@ function renderQrCanvas(id,value){
     ctx.textAlign="center";ctx.fillText("QR-CODE KONNTE NICHT",230,215);ctx.fillText("ERZEUGT WERDEN",230,245);
   }
 }
-function showQR(id){let c=id==="target"?{name:"ZIEL",token:routeData.target}:routeData.checkpoints.find(x=>x.id===id); registerQrToken(c.token,id==="target"?"target":"checkpoint",id,c.name);$("qrView").classList.remove("hidden");$("qrContent").innerHTML=`<span class="eyebrow">${escapeHtml(eventData?.name||"BKL")}</span><h2>${escapeHtml(c.name)}</h2>${qrGraphic(qrPayload(c.token))}<p class="qr-token">Token: ${escapeHtml(c.token)}</p><p class="payment-meta">QR-Vorschau. Schließe die Checkpoint-Einrichtung ab, bevor du den Code im Rennen verwendest.</p>${id==="target"?'<button id="targetRegen" class="btn btn-outline">ZIEL-QR NEU ERZEUGEN</button>':""}`;$("targetRegen")?.addEventListener("click",()=>showModal("Ziel-QR neu erzeugen?","Der alte Ziel-Code wird ungültig.",[{label:"ABBRECHEN"},{label:"NEU ERZEUGEN",onClick:()=>{routeData.target=newToken();saveRoute();showQR("target")}}]));$("qrView").scrollIntoView({behavior:"smooth"})}
+const routeQrPending=new Set();
+let routeQrViewGeneration=0;
+function routeQrEventLabel(ev){
+ return [ev.name||"BKL",formatEventDate(ev,false),ev.type==="test"?"Privater Test-BKL":"Regulärer BKL"].join(" · ");
+}
+function routeQrAdminCurrent(ev){
+ return !!ev?._dbId&&ev===eventData&&isOrganizerRole()&&demoLoggedIn&&
+   $("adminPage")?.classList.contains("active-page")&&!$("routeAdminPanel")?.classList.contains("hidden");
+}
+function showQR(id){
+ const ev=eventData;
+ if(!routeQrAdminCurrent(ev))return;
+ const c=id==="target"?{name:"ZIEL",token:routeData.target}:routeData.checkpoints.find(x=>x.id===id);
+ if(!ev.setupProgress?.checkpoints||!c?.token||hasUnsavedRoute()){
+  showModal("QR noch nicht verfügbar","Speichere zuerst die Checkpoint-Einrichtung.",[{label:"OK"}]);return;
+ }
+ ++routeQrViewGeneration;
+ $("qrView").classList.remove("hidden");
+ $("qrContent").innerHTML=`<span class="eyebrow">${escapeHtml(routeQrEventLabel(ev))}</span><h2>${escapeHtml(c.name)}</h2>${qrGraphic(qrPayload(c.token))}<p class="payment-meta">Vorschau. Verwende für das Rennen nur die geprüfte Druckansicht.</p>${id==="target"?'<button id="targetRegen" class="btn btn-outline">ZIEL-QR NEU ERZEUGEN</button>':""}`;
+ $("targetRegen")?.addEventListener("click",()=>confirmRouteQrReplacement("target"));
+ $("qrView").scrollIntoView({behavior:"smooth"});
+}
+function confirmRouteQrReplacement(scope,checkpoint=null){
+ const ev=eventData, eventId=ev?._dbId;
+ if(!routeQrAdminCurrent(ev)||routeQrPending.has(eventId))return;
+ if(!["draft","published","registration-open","registration-closed"].includes(ev.status)||ev.actualStart){
+  showModal("QR-Ersatz nicht möglich","QR-Codes können nur vor dem Rennstart ersetzt werden.",[{label:"OK"}]);return;
+ }
+ if(!ev.setupProgress?.checkpoints||!ev.checkpointConfig||hasUnsavedRoute()||bklSetupInFlight.has(eventId)){
+  showModal("Strecke noch nicht gespeichert","Schließe zuerst die Checkpoint-Einrichtung ab.",[{label:"OK"}]);return;
+ }
+ const source=ev.checkpointConfig, expected=cloneCheckpointValue(source);
+ const station=scope==="target"?"Ziel":scope==="all_checkpoints"?"alle Checkpoints":source.checkpoints.find(c=>c.id===checkpoint)?.name;
+ if(!station)return;
+ const generation=routeQrViewGeneration;
+ showModal("QR-Codes ersetzen?",`Die bisherigen Codes für „${station}“ werden ungültig. Andere Stationen bleiben unverändert.`,[
+  {label:"ABBRECHEN"},{label:"ERSETZEN",action:async()=>{
+   if(!routeQrAdminCurrent(ev)||!ev.setupProgress?.checkpoints||hasUnsavedRoute()||ev.checkpointConfig!==source||
+      routeQrPending.has(eventId)||bklSetupInFlight.has(eventId))return;
+   routeQrPending.add(eventId);
+   modal.close();
+   try{
+    const {data,error}=await window.bklSupabase.rpc("bkl_replace_route_qr",{
+     p_event:eventId,p_scope:scope,p_checkpoint:checkpoint,p_expected:expected
+    });
+    if(error)throw error;
+    if(!Array.isArray(data?.checkpoints)||!data.target)throw new Error("QR-Stand konnte nicht bestätigt werden. Bitte lade die Veranstaltung neu.");
+    if(!routeQrAdminCurrent(ev)||ev.checkpointConfig!==source||!ev.setupProgress?.checkpoints)return;
+    ev.checkpointConfig=data;
+    storeCommittedRouteEvent(ev);
+    loadEventCheckpointConfig();
+    renderRoute();
+    if(generation!==routeQrViewGeneration){$("qrView").classList.add("hidden");return;}
+    if(scope==="all_checkpoints"){
+     $("qrView").classList.add("hidden");
+     showModal("Checkpoint-QRs ersetzt","Die neuen Codes stehen in der Druckansicht. Der Ziel-QR bleibt gültig.",[{label:"OK"}]);
+    }else showQR(scope==="target"?"target":checkpoint);
+   }catch(e){
+    if(routeQrAdminCurrent(ev)&&generation===routeQrViewGeneration)
+     showModal("QR-Ersatz nicht bestätigt",e.message||"Bitte lade die Veranstaltung neu und prüfe den gespeicherten Stand.",[{label:"OK"}]);
+   }finally{routeQrPending.delete(eventId);}
+  }}]);
+}
+async function fetchIssuedRouteQr(eventId){
+ const {data,error}=await window.bklSupabase.rpc("bkl_route_print_snapshot",{p_event:eventId});
+ if(error)throw error;
+ if(data?.event_id!==eventId||!Array.isArray(data.codes)||data.codes.length<2)
+  throw new Error("Die gespeicherten Strecken-Codes konnten nicht bestätigt werden.");
+ return {label:routeQrEventLabel(data),codes:data.codes};
+}
+
+async function showIssuedRouteQr(){
+ const ev=eventData;
+ if(!routeQrAdminCurrent(ev))return;
+ if(hasUnsavedRoute()||bklSetupInFlight.has(ev._dbId)){
+  showModal("Strecke noch nicht gespeichert","Speichere zuerst die Checkpoint-Einrichtung.",[{label:"OK"}]);return;
+ }
+ const generation=++routeQrViewGeneration;
+ const current=()=>routeQrAdminCurrent(ev)&&generation===routeQrViewGeneration;
+ $("qrView").classList.add("hidden");
+ try{
+  const sheet=await fetchIssuedRouteQr(ev._dbId);
+  if(!current())return;
+  $("qrView").classList.remove("hidden");
+  $("qrContent").innerHTML=`<span class="eyebrow">${escapeHtml(sheet.label)}</span><h2>STRECKEN-QR-CODES</h2><div class="qr-all">${sheet.codes.map(c=>`<div><small>${escapeHtml(sheet.label)}</small><h3>${escapeHtml(c.name)}</h3>${qrGraphic(qrPayload(c.token))}<small>${escapeHtml(c.location||"")}</small></div>`).join("")}</div><button id="routeQrPrint" class="btn btn-orange">DRUCKEN</button>`;
+  $("routeQrPrint").onclick=async e=>{
+   const button=e.currentTarget;
+   if(!current()||button.disabled)return;
+   button.disabled=true;
+   try{
+    const latest=await fetchIssuedRouteQr(ev._dbId);
+    if(!current())return;
+    if(JSON.stringify(latest)!==JSON.stringify(sheet)){
+     $("qrView").classList.add("hidden");
+     throw new Error("Die Codes wurden inzwischen geändert. Öffne die Druckansicht erneut.");
+    }
+    window.print();
+   }catch(err){
+    if(current())showModal("Drucken nicht möglich",err.message,[{label:"OK"}]);
+   }finally{button.disabled=false;}
+  };
+  $("qrView").scrollIntoView({behavior:"smooth"});
+ }catch(e){if(current())showModal("Druckansicht nicht verfügbar",e.message,[{label:"OK"}]);}
+}
 $("cpDesiredCount")?.addEventListener("change",e=>setCheckpointCount(e.target.value));
-$("generateAllCheckpointQr")?.addEventListener("click",()=>showModal("Alle Checkpoint-QR-Codes neu erzeugen?","Die bisherigen Checkpoint-Codes werden ungültig. Der Ziel-QR bleibt unverändert.",[{label:"ABBRECHEN"},{label:"ALLE GENERIEREN",action:async()=>{routeData.checkpoints.forEach(c=>c.token=newToken());saveRoute();writeCheckpointConfigToEvent();await syncRouteQrTokens();await saveSharedEventData(eventData);modal.close();renderRoute();showModal("QR-Codes erzeugt","Alle Checkpoint-QR-Codes wurden neu erzeugt.",[{label:"OK"}])}}]));
-$("targetQr")?.addEventListener("click",()=>showQR("target"));$("appQrBtn")?.addEventListener("click",()=>{const u="https://s44sfh9hr7-wq.github.io/BKL-App/";$("qrView").classList.remove("hidden");$("qrContent").innerHTML=`<span class="eyebrow">DAUERHAFTER BKL-APP-QR</span><h2>BKL-APP ÖFFNEN</h2>${qrGraphic(u)}<p class="qr-token">${u}</p><p class="payment-meta">Für Plakate, Banner, Flyer und Werbung. Dieser QR bleibt unverändert.</p><button class="btn btn-orange" onclick="window.print()">DRUCKEN</button>`;$("qrContent").querySelector("canvas")?.scrollIntoView({block:"center",inline:"nearest"});});$("qrClose")?.addEventListener("click",()=>$("qrView").classList.add("hidden"));
-$("qrAll")?.addEventListener("click",()=>{$("qrView").classList.remove("hidden");$("qrContent").innerHTML='<span class="eyebrow">DRUCKANSICHT</span><h2>ALLE QR-CODES</h2><div class="qr-all">'+routeData.checkpoints.map(c=>`<div><h3>${escapeHtml(c.name)}</h3>${qrGraphic(qrPayload(c.token))}<small>${escapeHtml(c.location||"")}</small></div>`).join("")+`<div><h3>ZIEL</h3>${qrGraphic(qrPayload(routeData.target))}</div></div><button class="btn btn-orange" onclick="window.print()">DRUCKEN</button>`;$("qrView").scrollIntoView({behavior:"smooth"})});
-loadRoute();
+$("generateAllCheckpointQr")?.addEventListener("click",()=>confirmRouteQrReplacement("all_checkpoints"));
+$("targetQr")?.addEventListener("click",()=>showQR("target"));$("appQrBtn")?.addEventListener("click",()=>{++routeQrViewGeneration;const u="https://s44sfh9hr7-wq.github.io/BKL-App/";$("qrView").classList.remove("hidden");$("qrContent").innerHTML=`<span class="eyebrow">DAUERHAFTER BKL-APP-QR</span><h2>BKL-APP ÖFFNEN</h2>${qrGraphic(u)}<p class="qr-token">${u}</p><p class="payment-meta">Für Plakate, Banner, Flyer und Werbung. Dieser QR bleibt unverändert.</p><button class="btn btn-orange" onclick="window.print()">DRUCKEN</button>`;$("qrContent").querySelector("canvas")?.scrollIntoView({block:"center",inline:"nearest"});});$("qrClose")?.addEventListener("click",()=>{++routeQrViewGeneration;$("qrView").classList.add("hidden");});
+$("qrAll")?.addEventListener("click",showIssuedRouteQr);
+
 
 
 const BONUS_KEY="bkl-v086-bonus";let bonusData;
@@ -1589,19 +1741,9 @@ function getPenaltyLog(){try{return rulesData?.penaltyLog||rulesData?.actions||[
 function renderPenaltySummary(){let log=getPenaltyLog(),s={};log.forEach((p,i)=>{if(p.removed)return;let n=p.team||p.teamName||"Unbekannt";s[n]=(s[n]||0)+Number(p.minutes||0)});$("racePenaltySummary").innerHTML=Object.keys(s).length?Object.entries(s).map(([n,m])=>`<div class="penalty-row"><strong>${n}</strong><span>+ ${m} Min.</span></div>`).join(""):'<p class="payment-meta">Noch keine aktiven Strafzeiten.</p>'}
 loadRace();
 
-const MAP_KEY="bkl-v0983-map";let mapData,mapAdding=false;
+let mapData,mapAdding=false;
 function defaultMapData(){return {checkpoints:[],selected:null,target:null}}
-function saveMap(){
- localStorage.setItem(MAP_KEY,JSON.stringify(mapData));
- if(eventData?._dbId){writeCheckpointConfigToEvent();saveSharedEventData(eventData).catch(e=>console.warn("Checkpoint-Konfiguration konnte nicht synchronisiert werden:",e));}
-}
-function loadMap(){
- if(eventData?.checkpointConfig){loadEventCheckpointConfig();return;}
- let saved=null;try{saved=JSON.parse(localStorage.getItem(MAP_KEY))}catch(e){}
- mapData=(eventData?.mapLayout&&typeof eventData.mapLayout==="object")?JSON.parse(JSON.stringify(eventData.mapLayout)):(saved||defaultMapData());
- if(!Array.isArray(mapData.checkpoints))mapData.checkpoints=[];if(!("target" in mapData))mapData.target=null;
- localStorage.setItem(MAP_KEY,JSON.stringify(mapData));
-}
+function loadMap(){loadEventCheckpointConfig()}
 function checkpointSetupState(){
  const placed=(mapData?.checkpoints||[]).filter(x=>x.routeId), linked=new Set(placed.map(x=>x.routeId));
  const missing=(routeData?.checkpoints||[]).filter(x=>!linked.has(x.id));
@@ -1613,81 +1755,111 @@ function renderSetupMap(){
  const markers=$("setupMapMarkers"), editor=$("setupMapCpEditor"), count=$("setupMapCpCount"); if(!markers||!editor)return;
  const s=checkpointSetupState(); if(count)count.textContent=s.linked+" / "+s.total+" VERKNÜPFT";
  markers.innerHTML=(mapData?.checkpoints||[]).map((c,i)=>`<button class="map-marker ${c.id===mapData.selected?"selected":""}" style="left:${c.x}%;top:${c.y}%" data-smid="${c.id}"><span>${i+1}</span></button>`).join("")+(mapData?.target?`<button class="map-marker target-marker ${mapData.selected==="target"?"selected":""}" style="left:${mapData.target.x}%;top:${mapData.target.y}%" data-smid="target"><span>Z</span></button>`:"");
- markers.querySelectorAll("[data-smid]").forEach(e=>e.onclick=v=>{v.stopPropagation();mapData.selected=e.dataset.smid;saveMap();renderSetupMap()});
- if(mapData.selected==="target"&&mapData.target){editor.innerHTML=`${checkpointStatusHtml()}<div class="map-edit-card"><strong>ZIEL</strong><small>Position ${mapData.target.x.toFixed(2)} % / ${mapData.target.y.toFixed(2)} %</small><div><button id="setupMapMoveTarget" class="mini-action">VERSCHIEBEN</button><button id="setupMapDeleteTarget" class="mini-action">LÖSCHEN</button></div></div>`;$("setupMapMoveTarget").onclick=()=>beginSetupMap("target");$("setupMapDeleteTarget").onclick=()=>{mapData.target=null;mapData.selected=null;saveMap();invalidateSetupStep("checkpoints",["bonus"]);renderSetupMap()};return;}
+ markers.querySelectorAll("[data-smid]").forEach(e=>e.onclick=v=>{v.stopPropagation();mapData.selected=e.dataset.smid;renderSetupMap()});
+ if(mapData.selected==="target"&&mapData.target){editor.innerHTML=`${checkpointStatusHtml()}<div class="map-edit-card"><strong>ZIEL</strong><small>Position ${mapData.target.x.toFixed(2)} % / ${mapData.target.y.toFixed(2)} %</small><div><button id="setupMapMoveTarget" class="mini-action">VERSCHIEBEN</button><button id="setupMapDeleteTarget" class="mini-action">LÖSCHEN</button></div></div>`;$("setupMapMoveTarget").onclick=()=>beginSetupMap("target");$("setupMapDeleteTarget").onclick=()=>{if(!routeEditorAvailable())return;stopSetupMap();mapData.target=null;mapData.selected=null;markRouteEdited();renderSetupMap()};return;}
  const c=(mapData?.checkpoints||[]).find(x=>x.id===mapData.selected);
  editor.innerHTML=checkpointStatusHtml()+(c?`<div class="map-edit-card"><strong>${escapeHtml(routeData.checkpoints.find(r=>r.id===c.routeId)?.name||c.name)}</strong><small>Fest mit diesem Checkpoint verbunden · Position ${c.x.toFixed(2)} % / ${c.y.toFixed(2)} %</small><div><button id="setupMapMove" class="mini-action">VERSCHIEBEN</button><button id="setupMapDelete" class="mini-action">POSITION LÖSCHEN</button></div></div>`:"");
- if(c){$("setupMapMove").onclick=()=>beginSetupMap(c.id);$("setupMapDelete").onclick=()=>{mapData.checkpoints=mapData.checkpoints.filter(x=>x.id!==c.id);mapData.selected=null;saveMap();invalidateSetupStep("checkpoints",["bonus"]);renderSetupMap();renderRoute()}}
+ if(c){$("setupMapMove").onclick=()=>beginSetupMap(c.id);$("setupMapDelete").onclick=()=>{if(!routeEditorAvailable())return;stopSetupMap();mapData.checkpoints=mapData.checkpoints.filter(x=>x.id!==c.id);mapData.selected=null;markRouteEdited();renderSetupMap();renderRoute()}}
 }
 let setupMapAdding=false;
-function beginSetupMap(id){setupMapAdding=id;$("setupMapTapHint")?.classList.remove("hidden");$("setupMapCancelCp")?.classList.remove("hidden");$("setupMapSetTarget")?.classList.add("hidden")}
+function beginSetupMap(id){if(!routeEditorAvailable())return;setupMapAdding=id;$("setupMapTapHint")?.classList.remove("hidden");$("setupMapCancelCp")?.classList.remove("hidden");$("setupMapSetTarget")?.classList.add("hidden")}
 function stopSetupMap(){setupMapAdding=false;$("setupMapTapHint")?.classList.add("hidden");$("setupMapCancelCp")?.classList.add("hidden");$("setupMapSetTarget")?.classList.remove("hidden")}
 $("setupMapSetTarget")?.addEventListener("click",()=>beginSetupMap("target")); $("setupMapCancelCp")?.addEventListener("click",stopSetupMap);
-$("setupMapEditor")?.addEventListener("click",e=>{if(!setupMapAdding)return;const r=e.currentTarget.getBoundingClientRect(),x=Math.max(0,Math.min(100,(e.clientX-r.left)/r.width*100)),y=Math.max(0,Math.min(100,(e.clientY-r.top)/r.height*100));if(setupMapAdding==="target"){mapData.target={x,y};mapData.selected="target"}else{const c=mapData.checkpoints.find(q=>q.id===setupMapAdding);if(c){c.x=x;c.y=y;mapData.selected=c.id}}saveMap();invalidateSetupStep("checkpoints",["bonus"]);stopSetupMap();renderSetupMap();renderRoute()});
-
-function openLiveMapAdmin(){loadMap();applyEventRouteMap();setTimeout(refreshLiveProgress,0);setTimeout(jumpToOpenAdminModule,0);$("liveMapAdminPanel").classList.remove("hidden");renderMap();$("liveMapAdminPanel").scrollIntoView({behavior:"smooth"})}
-function renderMap(){const s=checkpointSetupState();$("mapCpCount").textContent=s.linked+" / "+s.total+" VERKNÜPFT";$("mapMarkers").innerHTML=mapData.checkpoints.map((c,i)=>`<button class="map-marker ${c.id===mapData.selected?"selected":""}" style="left:${c.x}%;top:${c.y}%" data-mid="${c.id}"><span>${i+1}</span></button>`).join("")+(mapData.target?`<button class="map-marker target-marker" style="left:${mapData.target.x}%;top:${mapData.target.y}%"><span>Z</span></button>`:"");document.querySelectorAll("[data-mid]").forEach(e=>e.onclick=v=>{v.stopPropagation();mapData.selected=e.dataset.mid;saveMap();renderMap()});let c=mapData.checkpoints.find(x=>x.id===mapData.selected);$("mapCpEditor").innerHTML=checkpointStatusHtml()+(c?`<div class="map-edit-card"><strong>${escapeHtml(c.name)}</strong><label>Name<input id="mapName" value="${escapeHtml(c.name)}"></label><label>QR-Checkpoint<select id="mapLink"><option value="">Nicht verknüpft</option>${routeData.checkpoints.map(r=>`<option value="${r.id}" ${c.routeId===r.id?"selected":""}>${escapeHtml(r.name)}</option>`).join("")}</select></label><small>Position ${c.x.toFixed(2)} % / ${c.y.toFixed(2)} %</small></div>`:"")}
-
-async function registerQrToken(token,kind,refId,label,strict=false){
- if(!window.bklSupabase||!eventData?._dbId||!token){
-  if(strict)throw new Error("Veranstaltung, Verbindung oder QR-Code fehlt.");
-  return;
+$("setupMapEditor")?.addEventListener("click",e=>{
+ if(!setupMapAdding||!routeEditorAvailable())return;
+ const r=e.currentTarget.getBoundingClientRect();
+ if(!r.width||!r.height)return;
+ const x=Math.max(0,Math.min(100,(e.clientX-r.left)/r.width*100)),y=Math.max(0,Math.min(100,(e.clientY-r.top)/r.height*100));
+ if(setupMapAdding==="target"){mapData.target={x,y};mapData.selected="target"}
+ else{
+  // A station does not acquire a position just by opening and cancelling the editor.
+  let point=mapData.checkpoints.find(q=>q.id===setupMapAdding);
+  const cp=routeData.checkpoints.find(q=>"map-"+q.id===setupMapAdding);
+  if(!point&&!cp){stopSetupMap();return;}
+  if(!point){point={id:setupMapAdding,routeId:cp.id,name:cp.name};mapData.checkpoints.push(point)}
+  point.x=x;point.y=y;mapData.selected=point.id;
  }
- let map_x=null,map_y=null,sequence_no=null;
- if(kind==="checkpoint"){const i=routeData.checkpoints.findIndex(x=>x.id===refId),m=(mapData.checkpoints||[]).find(x=>x.routeId===refId);sequence_no=i>=0?i+1:null;if(m){map_x=m.x;map_y=m.y}}
- if(kind==="target"&&mapData.target){map_x=mapData.target.x;map_y=mapData.target.y;sequence_no=(routeData.checkpoints?.length||0)+1}
- const row={token,event_id:eventData._dbId,kind,ref_id:refId,label,active:true,sequence_no,map_x,map_y};
- const {error}=await window.bklSupabase.from("bkl_qr_tokens").upsert(row,{onConflict:"token"}); if(error){if(strict)throw error;console.warn("QR-Token konnte nicht synchronisiert werden:",error);}
-}
-async function syncRouteQrTokens(){
- const eventId=eventData?._dbId;
- const stations=(routeData.checkpoints||[]).map(cp=>[cp.token,"checkpoint",cp.id,cp.name]);
- stations.push([routeData.target,"target","target","ZIEL"]);
- for(const entry of stations){
-  if(!eventId||eventData?._dbId!==eventId)throw new Error("Der ausgewählte BKL hat gewechselt.");
-  await registerQrToken(...entry,true);
- }
-}
+ stopSetupMap();markRouteEdited();renderSetupMap();renderRoute();
+});
 
+let liveRouteSelected=null;
+function openLiveMapAdmin(){
+ liveRouteSelected=null;applyEventRouteMap();setTimeout(refreshLiveProgress,0);setTimeout(jumpToOpenAdminModule,0);
+ $("liveMapAdminPanel").classList.remove("hidden");renderMap();$("liveMapAdminPanel").scrollIntoView({behavior:"smooth"});
+}
+function renderMap(){
+ const cfg=eventData?.checkpointConfig;
+ const points=Array.isArray(cfg?.map?.checkpoints)?cfg.map.checkpoints:[];
+ const checkpoints=Array.isArray(cfg?.checkpoints)?cfg.checkpoints:[];
+ const target=cfg?.map?.target;
+ const byRoute=new Map(points.filter(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)).map(p=>[p.routeId,p]));
+ const committed=checkpoints.map((c,i)=>({...byRoute.get(c.id),label:c.name,index:i+1}))
+   .filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
+ const markers=$("mapMarkers"), editor=$("mapCpEditor");
+ $("mapCpCount").textContent=committed.length+" / "+checkpoints.length+" VERKNÜPFT";
+ markers.innerHTML=committed.map((p,i)=>`<button class="map-marker ${i===liveRouteSelected?"selected":""}" style="left:${p.x}%;top:${p.y}%" data-mid="${i}"><span>${p.index}</span></button>`).join("")+
+   (Number.isFinite(target?.x)&&Number.isFinite(target?.y)?`<button class="map-marker target-marker" style="left:${target.x}%;top:${target.y}%"><span>Z</span></button>`:"");
+ markers.querySelectorAll("[data-mid]").forEach(b=>b.onclick=e=>{e.stopPropagation();liveRouteSelected=Number(b.dataset.mid);renderMap();});
+ const point=committed[liveRouteSelected];
+ editor.innerHTML=point?`<div class="map-edit-card"><strong>${escapeHtml(point.label)}</strong><small>Gespeicherte Position: ${point.x.toFixed(2)} % / ${point.y.toFixed(2)} %</small></div>`:'<p class="payment-meta">Die Live-Karte zeigt nur gespeicherte Checkpoint-Positionen.</p>';
+}
 
 function cloneCheckpointValue(v){return JSON.parse(JSON.stringify(v));}
 function freshEventCheckpointConfig(){
- return {checkpoints:[1,2,3].map(n=>({id:"cp"+n,name:"Checkpoint "+n,location:"",token:newToken()})),target:newToken(),map:defaultMapData()};
+ return {checkpoints:[1,2,3].map(n=>({id:"cp"+n,name:"Checkpoint "+n,location:"",token:null})),target:null,map:defaultMapData()};
 }
-function loadEventCheckpointConfig(){
-  if(!eventData)return;
-  const cfg=eventData.checkpointConfig;
-  if(cfg&&Array.isArray(cfg.checkpoints)){
-    routeData={checkpoints:cloneCheckpointValue(cfg.checkpoints),target:cfg.target||newToken()};
-    mapData=cfg.map&&typeof cfg.map==="object"?cloneCheckpointValue(cfg.map):defaultMapData();
-  }else if(eventData.type==="test"){
-    // Never inherit a different BKL's locally cached route or its QR tokens.
-    const empty=freshEventCheckpointConfig();
-    routeData={checkpoints:cloneCheckpointValue(empty.checkpoints),target:empty.target};
-    mapData=cloneCheckpointValue(empty.map);
-    eventData.checkpointConfig=empty;
-  }else{
-    routeData=routeData&&Array.isArray(routeData.checkpoints)?cloneCheckpointValue(routeData):
-      {checkpoints:[1,2,3].map(n=>({id:"cp"+n,name:"Checkpoint "+n,location:"",token:newToken()})),target:newToken()};
-    mapData=eventData.mapLayout&&typeof eventData.mapLayout==="object"?cloneCheckpointValue(eventData.mapLayout):defaultMapData();
-  }
-  if(!Array.isArray(mapData.checkpoints))mapData.checkpoints=[];
-  if(!("target" in mapData))mapData.target=null;
-  const valid=new Set(routeData.checkpoints.map(c=>c.id)),seen=new Set();
-  mapData.checkpoints=mapData.checkpoints.filter(m=>{
-    if(!m.routeId||!valid.has(m.routeId)||seen.has(m.routeId))return false;
-    seen.add(m.routeId);return true;
-  });
-  routeData.checkpoints.forEach(cp=>{const m=mapData.checkpoints.find(x=>x.routeId===cp.id);if(m)m.name=cp.name;});
+function loadEventCheckpointConfig(force=false){
+ const ev=eventData,eventId=ev?._dbId||null,viewer=currentAuthUser?.id||null;
+ const source=ev?.checkpointConfig??null, routeMap=ev?.routeMap??null;
+ const snapshot=JSON.stringify([source,routeMap]);
+ if(!force&&routeDraft?.eventId===eventId&&routeDraft.viewer===viewer&&routeDraft.snapshot===snapshot)return;
+ const cfg=source&&Array.isArray(source.checkpoints)?source:freshEventCheckpointConfig();
+ routeDraft={eventId,viewer,snapshot,expected:cloneCheckpointValue(source),expectedMap:cloneCheckpointValue(routeMap),dirty:false};
+ routeData={checkpoints:cloneCheckpointValue(cfg.checkpoints),target:cfg.target??null};
+ mapData=cfg.map&&typeof cfg.map==="object"?cloneCheckpointValue(cfg.map):
+    (source&&ev?.mapLayout&&typeof ev.mapLayout==="object"?cloneCheckpointValue(ev.mapLayout):defaultMapData());
+ if(!Array.isArray(mapData.checkpoints))mapData.checkpoints=[];
+ if(!("target" in mapData))mapData.target=null;
+ const valid=new Set(routeData.checkpoints.map(c=>c.id)),seen=new Set();
+ mapData.checkpoints=mapData.checkpoints.filter(m=>{
+  if(!m.routeId||!valid.has(m.routeId)||seen.has(m.routeId))return false;
+  seen.add(m.routeId);return true;
+ });
+ routeData.checkpoints.forEach(cp=>{const m=mapData.checkpoints.find(x=>x.routeId===cp.id);if(m)m.name=cp.name;});
+ stopSetupMap();
 }
-function writeCheckpointConfigToEvent(){
-  if(!eventData?._dbId)return;
-  eventData.checkpointConfig={
-    checkpoints:cloneCheckpointValue(routeData.checkpoints||[]),
-    target:routeData.target,
-    map:cloneCheckpointValue(mapData||defaultMapData())
-  };
-  eventData.mapLayout=cloneCheckpointValue(mapData||defaultMapData());
+function storeCommittedRouteEvent(ev){
+ for(const cache of [window.BKL_EVENT_CACHE,adminEventList]){
+  const index=Array.isArray(cache)?cache.findIndex(e=>e._dbId===ev._dbId):-1;
+  if(index>=0)cache[index]=ev;
+ }
+ localStorage.setItem(EVENT_STORAGE_KEY,JSON.stringify(ev));
+}
+async function saveCheckpointSetup(ev){
+ const id=ev?._dbId,viewer=currentAuthUser?.id,draft=routeDraft;
+ if(!routeSetupMayEdit()||!routeQrAdminCurrent(ev)||!id||!viewer||
+    draft?.eventId!==id||draft.viewer!==viewer||routeQrPending.has(id))return;
+ stopSetupMap();
+ refreshSetupButtons();
+ const route=cloneCheckpointValue({
+  checkpoints:routeData.checkpoints.map(({id,name,location})=>({id,name,location})),
+  map:{checkpoints:mapData.checkpoints,target:mapData.target}
+ });
+ const {data,error}=await window.bklSupabase.rpc("bkl_save_route_qr",{
+  p_event:id,p_expected:draft.expected,p_expected_map:draft.expectedMap,p_route:route
+ });
+ if(error)throw error;
+ if(!Array.isArray(data?.checkpointConfig?.checkpoints)||!data.checkpointConfig.target||data.setupProgress?.checkpoints!==true){
+  throw new Error("Der gespeicherte Stand konnte nicht bestätigt werden. Bitte lade den BKL neu.");
+ }
+ if(ev!==eventData||draft!==routeDraft||viewer!==currentAuthUser?.id)return;
+ ev.checkpointConfig=data.checkpointConfig;
+ ev.mapLayout=data.checkpointConfig.map;
+ ev.setupProgress=data.setupProgress;
+ storeCommittedRouteEvent(ev);
+ loadEventCheckpointConfig(true);
+ syncEventOverview();
+ if(routeQrAdminCurrent(ev)){renderRoute();renderSetupMap();returnToBklSetupGuide(id);}
 }
 
 
@@ -1958,7 +2130,7 @@ $("eventSaveBtn")?.addEventListener("click",async()=>{
   }else{
     next.status=next.historicalEntry?"completed":"draft";
     next.setupProgress=next.historicalEntry?{event:true}:{};
-    if(next.type==="test"&&!next.historicalEntry)next.checkpointConfig=freshEventCheckpointConfig();
+    if(!next.historicalEntry)next.checkpointConfig=freshEventCheckpointConfig();
   }
   btn.disabled=true; const old=btn.textContent; btn.textContent="SPEICHERT …";
   try{
