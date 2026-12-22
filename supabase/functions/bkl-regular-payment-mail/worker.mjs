@@ -14,20 +14,29 @@ export function createWorker({env,fetchRpc,createTransport}) {
     const base=env("SUPABASE_URL"), role=env("SUPABASE_SERVICE_ROLE_KEY"),
       password=env("BKL_GMX_SMTP_PASSWORD");
     if(!base||!role||!password) return response({error:"mail_not_configured"},503);
-    let eventId;
+    let eventId,probe=false;
     try {
       if(!req.headers.get("content-type")?.startsWith("application/json")) throw Error();
       const raw=await req.text();
       if(raw.length>150) throw Error();
       const body=JSON.parse(raw);
-      if(!body || Object.keys(body).length!==1 || typeof body.event_id!=="string" ||
-        !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.event_id)) throw Error();
-      eventId=body.event_id;
+      if(!body || Object.keys(body).length!==1)throw Error();
+      if(manual&&body.probe_smtp===true)probe=true;
+      else{
+        if(typeof body.event_id!=="string" ||
+          !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.event_id)) throw Error();
+        eventId=body.event_id;
+      }
     } catch { return response({error:"invalid_event"},400); }
     // Hosted Edge Functions cannot use 587. GMX also provides implicit TLS on 465.
     const transport=createTransport({host:"mail.gmx.net",port:465,secure:true,
       auth:{user:GMX_FROM,pass:password},tls:{minVersion:"TLSv1.2",rejectUnauthorized:true},
       connectionTimeout:6500,greetingTimeout:6500,socketTimeout:10000});
+    if(probe){
+      try{await transport.verify();return response({smtp_authenticated:true});}
+      catch(e){const code=Number(e?.responseCode);return response({smtp_authenticated:false,smtp_code:Number.isInteger(code)?code:null},502);}
+      finally{transport.close?.();}
+    }
     const rpc=async(name,body)=>{
       const res=await fetchRpc(base+"/rest/v1/rpc/"+name,{method:"POST",
         headers:{authorization:"Bearer "+role,apikey:role,"content-type":"application/json"},

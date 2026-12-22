@@ -5,7 +5,9 @@ const response = (data,status=200) => Response.json(data,{status});
 export function createWorker({env,fetchRpc,createTransport}) {
   return async req => {
     const token=env("BKL_EVENT_CHANGE_WORKER_TOKEN");
-    if(req.method!=="POST"||!token||req.headers.get("x-bkl-worker-token")!==token)
+    const manual=!!token&&req.headers.get("x-bkl-worker-token")===token;
+    const scheduled=req.headers.get("x-bkl-scheduled-request");
+    if(req.method!=="POST"||(!manual&&!/^[a-f0-9]{64}$/.test(scheduled||"")))
       return response({error:"unauthorized"},401);
     if(env("BKL_EVENT_CHANGE_MAIL_ENABLED")!=="true")
       return response({error:"event_change_dispatch_disabled"},503);
@@ -39,6 +41,10 @@ export function createWorker({env,fetchRpc,createTransport}) {
     };
     let sent=0,failed=0,rows;
     try {
+      if(!manual){
+        const valid=await rpc("bkl_redeem_event_change_scheduled_request",{p_event:eventId,p_token:scheduled});
+        if(valid!==true)return response({error:"invalid_scheduled_request"},401);
+      }
       rows=await rpc("bkl_claim_event_change_mail",{p_event_id:eventId,p_test_recipient:testRecipient||null});
       const uuid=v=>typeof v==="string"&&/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v);
       if(!Array.isArray(rows)||rows.length>5 || rows.some(row=>!row||row.event_id!==eventId||

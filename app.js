@@ -2051,6 +2051,7 @@ function fillEventForm(source=eventData){
   }
   updatePaymentReference();
   $("eventUnsavedBadge")?.classList.add("hidden");
+  void window.bklEventChangeMail?.refresh();
 }
 function readEventForm(){
   return {
@@ -3022,6 +3023,7 @@ function currentBklTeamInvitations(){
  return rehearsalTeamNotices.filter(r=>r.userId===currentAuthUser.id&&currentEvents.has(r.eventId));
 }
 function renderBklTeamNotices(){
+ void window.bklReplacement?.refreshAccount();
  const regular=regularTeamForNotice(), team=regular?.team;
  const own=$("bklOwnTeamCard");
  if(own){
@@ -3680,11 +3682,18 @@ async function openTeam(t){
   row.append(name,status);members.append(row);
  }
  content.append(members);
- content.append(el("p","Teilnehmerwechsel ist derzeit noch nicht freigeschaltet.","payment-meta"));
+
  const heading=el("h3","INTERNE ORGA-NOTIZEN","admin-section-title"),results=el("div"),help=el("p","Nur Orga und Master-Admins. Notizen werden gemeinsam gespeichert.","payment-meta"),label=el("label","Neue Notiz"),field=el("textarea"),button=el("button","NOTIZ SPEICHERN","btn btn-outline"),feedback=el("p",null,"payment-meta");
  field.rows=3;field.maxLength=1000;label.className="team-note-label";label.append(field);button.type="button";feedback.setAttribute("role","status");
  content.append(heading,help,results,label,button,feedback);
  const still=()=>current(token,subject)&&selected===t.id;
+ if(eventData?.type!=="test"&&t.status==="participation_confirmed"){
+  const host=el("div");content.insertBefore(host,heading);
+  window.bklReplacement?.mountAdmin(host,t,subject,still,async()=>{
+   await open();const updated=rows.find(row=>row.id===t.id);
+   if(updated&&same(ctx,subject)&&same(ctx,context()))await openTeam(updated);
+  });
+ }
  async function notes(){
   results.textContent="Notizen werden geladen …";
   try{
@@ -3957,3 +3966,161 @@ function mountConsentView({root, context, loadDocuments, saveDocuments, resolveP
 })();
 
 })();
+
+;(() => {
+ let generation=0;let current=null;let pending=false;
+ const panel=()=>$("eventMailStatusPanel");
+ const live=()=>{
+  const selected=eventFormTarget?._dbId;
+  return selected&&selected===eventData?._dbId&&demoLoggedIn&&currentAuthUser?.id&&isOrganizerRole()&&!currentProfile?.account_locked&&
+   eventData?.type==="regular"&&eventData?.historicalEntry!==true&&["published","registration-open","registration-closed","running"].includes(eventData?.status)&&
+   $("adminPage")?.classList.contains("active-page")&&!$("eventAdminPanel")?.classList.contains("hidden")
+   ?{event:selected,actor:currentAuthUser.id,role:demoRole}:null;
+ };
+ const same=(saved,seq)=>{const a=live();return !!a&&seq===generation&&a.event===saved.event&&a.actor===saved.actor&&a.role===saved.role;};
+ const call=async(name,args)=>{
+  const {data,error}=await window.bklSupabase.rpc(name,args);
+  if(error)throw error;
+  if(!data||typeof data!=="object"||data.event_id!==args.p_event)throw Error("Versandstatus nicht bestätigt");
+  return data;
+ };
+ function render(data,scope){
+  if(!data.available){panel()?.classList.add("hidden");return;}
+  const enabled=data.system_enabled===true&&data.capture_active===true&&data.dispatch_active===true;
+  $("eventMailState").textContent=enabled&&data.scheduler_ready===true?"Automatische Änderungsmails aktiv.":data.system_enabled===true?(data.scheduler_ready===true?"Für diesen BKL noch nicht freigeschaltet.":"Automatischer Versanddienst nicht verfügbar."):"Automatischer Versand noch nicht freigegeben.";
+  const count=v=>Number.isSafeInteger(Number(v))&&Number(v)>=0?String(Number(v)):"–";
+  $("eventMailCounts").textContent=count(data.revisions)+" Änderungen · "+count(data.pending)+" ausstehend · "+count(data.sent)+" Versandannahmen · "+count(data.held)+" zu klären";
+  const btn=$("eventMailToggle");
+  btn.classList.toggle("hidden",scope.role!=="master"||data.system_enabled!==true||(!enabled&&data.scheduler_ready!==true));
+  btn.disabled=pending;
+  btn.textContent=enabled?"ÄNDERUNGSMAILS STOPPEN":"ÄNDERUNGSMAILS FREISCHALTEN";
+  current={scope,data,enabled};
+ }
+ async function refresh(){
+  const seq=++generation,scope=live();
+  current=null;
+  panel()?.classList.toggle("hidden",!scope);
+  if(!scope)return;
+  $("eventMailState").textContent="Versandstatus wird geladen …";
+  $("eventMailCounts").textContent="";
+  $("eventMailToggle").classList.add("hidden");
+  try{
+   const data=await call("bkl_event_change_mail_status",{p_event:scope.event});
+   if(same(scope,seq))render(data,scope);
+  }catch(e){if(same(scope,seq))$("eventMailState").textContent="Versandstatus konnte nicht geprüft werden.";}
+ }
+ $("eventMailToggle")?.addEventListener("click",()=>{
+  const snapshot=current,seq=generation;
+  if(pending||!snapshot||snapshot.scope.role!=="master"||!same(snapshot.scope,seq))return;
+  const enable=!snapshot.enabled;
+  const name=eventData?.name||"dieser BKL";
+  showModal(enable?"Änderungsmails freischalten?":"Änderungsmails stoppen?",enable?
+    `Wesentliche Änderungen an „${name}“ (Datum, Startzeit, Ort oder Regeln/Strafen) werden danach automatisch per E-Mail an berechtigte BKL-Konten einschließlich Zuschauer gemeldet. Keine rückwirkenden E-Mails.`:
+    "Neue Änderungsmails für diesen BKL werden nicht mehr eingeplant. Noch nicht versandte Aufträge bleiben zurückgehalten.",
+    [{label:"ABBRECHEN"},{label:enable?"FREISCHALTEN":"STOPPEN",action:async()=>{
+     modal.close();if(pending||!same(snapshot.scope,seq))return;
+     pending=true;$("eventMailToggle").disabled=true;
+     try{
+      const data=await call("bkl_event_change_mail_release",{p_event:snapshot.scope.event,p_enable:enable});
+      if(!same(snapshot.scope,seq))return;
+      if(enable&&(data.dispatch_active!==true||data.capture_active!==true))throw Error("Freigabe nicht bestätigt");
+      if(!enable&&(data.dispatch_active===true||data.capture_active===true))throw Error("Stopp nicht bestätigt");
+      render(data,snapshot.scope);
+     }catch(e){if(same(snapshot.scope,seq))$("eventMailState").textContent="Änderung nicht bestätigt. Bitte Status erneut prüfen.";}
+     finally{pending=false;if(same(snapshot.scope,seq))await refresh();}
+    }}]);
+ });
+ window.bklEventChangeMail={refresh};
+})();
+
+// Append to latest app JS as one IIFE, wire calls described in the integration notes.
+;(()=>{
+const node=(tag,value,cls)=>{const x=document.createElement(tag);if(value!=null)x.textContent=String(value);if(cls)x.className=cls;return x;};
+const call=async(name,args={})=>{if(!window.bklSupabase)throw Error("Nicht verbunden");const {data,error}=await window.bklSupabase.rpc(name,args);if(error)throw error;return data;};
+const mailLabels={queued:"Ersatz-E-Mail vorgemerkt (noch nicht versandt).",sent:"Ersatz-E-Mail vom Maildienst angenommen.",error:"Ersatz-E-Mail noch nicht erfolgreich versandt; Versandstand prüfen.",unknown:"Versandstand der Ersatz-E-Mail unklar."};
+const statuses={pending:"Bestätigung ausstehend",accepted:"Zugestimmt",completed:"Abgeschlossen",expired:"Abgelaufen / Unterlagen geändert"};
+function mountAdmin(host,t,subject,still,reload){
+ if(!host||!still()||eventData?.type==="test"||t.status!=="participation_confirmed")return;
+ const section=node("section",null,"payment-card"), info=node("p","Teilnehmerwechsel: Ersatzkonto bestätigt persönlich die aktuellen Unterlagen. Startgeld und bereits bestätigter Teamstatus bleiben bestehen.","payment-meta"), title=node("h3","TEILNEHMERWECHSEL","admin-section-title"), state=node("p",null,"payment-meta");
+ state.setAttribute("role","status");
+ const options=(t.members||[]).filter(m=>m.membership==="active"&&!m.captain);
+ const select=node("select");for(const m of options){const o=node("option",m.alias||[m.first_name,m.last_name].filter(Boolean).join(" ")||"Teilnehmer");o.value=m.id;select.append(o);}
+ const email=node("input");email.type="email";email.placeholder="E-Mail des Ersatzkontos";email.autocomplete="off";
+ const reason=node("input");reason.type="text";reason.maxLength=300;reason.placeholder="Grund des Wechsels";
+ const create=node("button","ERSATZ ANFRAGEN","btn btn-outline"), list=node("div");create.type="button";create.disabled=!options.length;
+ const refresh=node("button","ANFRAGEN AKTUALISIEREN","btn btn-outline");refresh.type="button";
+ section.append(title,info);
+ if(options.length)section.append(node("label","Zu ersetzendes Mitglied"),select,node("label","Registriertes Ersatzkonto"),email,node("label","Grund"),reason,create);
+ else section.append(node("p","Kein austauschbares Mitglied vorhanden. Kapitänswechsel ist ausgeschlossen."));
+ section.append(refresh,state,list);host.append(section);
+ const active=()=>still()&&section.isConnected;
+ async function invoke(p_action,extra={}){return call("bkl_orga_replacement",{p_event:subject.event,p_team:t.id,p_action,...extra});}
+ async function draw(){
+  if(!active())return;list.textContent="Anfragen werden geladen …";
+  try{
+   const rows=await invoke("list");if(!active())return;if(!Array.isArray(rows))throw Error("Ungültige Antwort");
+   list.replaceChildren();if(!rows.length)list.append(node("p","Keine Ersatzanfrage."));
+   for(const r of rows){
+    const row=node("div",null,"payment-card");row.append(node("p",r.incoming_name||"Ersatzkonto"),node("small",statuses[r.status]||"Unbekannter Status"));
+    if(r.status==="completed")row.append(node("p",mailLabels[r.mail_status]||mailLabels.unknown,"payment-meta"));
+    if(r.status==="accepted"){
+     const b=node("button","WECHSEL VERBINDLICH SPEICHERN","btn btn-orange");b.type="button";
+     b.onclick=()=>showModal("Teilnehmer ersetzen", "Das Ersatzkonto hat zugestimmt. Der Wechsel wird verbindlich gespeichert; bestehendes Startgeld bleibt erhalten.",[{label:"ABBRECHEN"},{label:"WECHSEL SPEICHERN",action:async()=>{
+      if(!active()||b.disabled)return;modal.close();b.disabled=true;state.textContent="Wird gespeichert …";
+      try{const x=await invoke("complete",{p_offer:r.id});if(!x?.ok)throw Error("Wechsel nicht bestätigt");if(active()){state.textContent="Teilnehmerwechsel gespeichert. "+(mailLabels[x.mail_status]||mailLabels.unknown);await reload();}}
+      catch(e){if(active())state.textContent=e.message||"Wechsel nicht bestätigt – Anfrage aktualisieren.";}
+      finally{if(active())b.disabled=false;}
+     }}]);
+     row.append(b);
+    }list.append(row);
+   }
+  }catch{if(active())list.textContent="Anfragen nicht verfügbar.";}
+ }
+ refresh.onclick=()=>void draw();
+ create.onclick=async()=>{if(!active()||create.disabled||!email.checkValidity()||!email.value.trim()||!reason.value.trim()){state.textContent="Registrierte E-Mail und Grund angeben.";return;}create.disabled=true;state.textContent="Anfrage wird gespeichert …";
+ try{const r=await invoke("create",{p_outgoing:select.value,p_email:email.value.trim(),p_reason:reason.value.trim()});if(!r?.ok)throw Error("Anfrage nicht bestätigt");
+ if(active()){email.value="";reason.value="";state.textContent="Ersatzanfrage gespeichert. Das Konto findet sie unter Konto.";await draw();}}
+ catch(e){if(active())state.textContent=e.message||"Anfrage konnte nicht gespeichert werden.";}finally{if(active())create.disabled=false;}
+ };
+ void draw();
+}
+let serial=0, renderedKey=null, renderedOwner=null;
+function accountHost(){let h=$("bklReplacementAccount");if(!h){const anchor=$("bklAccountInvitations");if(!anchor)return null;h=node("section",null,"payment-card");h.id="bklReplacementAccount";anchor.after(h);}return h;}
+async function refreshAccount(){
+ const token=++serial,host=accountHost(),viewer=currentAuthUser?.id,ev=publicEvent()?._dbId;
+ if(!host)return;const owner=JSON.stringify([viewer,ev]);
+ if(renderedOwner!==owner||!viewer||!demoLoggedIn||isOrganizerRole()||currentProfile?.account_locked){host.hidden=true;host.replaceChildren();renderedKey=null;renderedOwner=owner;}
+ if(!viewer||!demoLoggedIn||isOrganizerRole()||currentProfile?.account_locked)return;
+ const still=()=>token===serial&&host.isConnected&&currentAuthUser?.id===viewer&&demoLoggedIn&&!isOrganizerRole()&&!currentProfile?.account_locked&&publicEvent()?._dbId===ev;
+ let offer,notices;
+ try{[offer,notices]=await Promise.all([ev?call("bkl_my_replacement_offer",{p_event_id:ev}):null,call("bkl_my_replacement_notices")]);}catch{return;}
+ if(!still())return;
+ const key=JSON.stringify([owner,offer,notices]);   const hasReplacement=!!offer&&offer.event_id===ev&&offer.status==="pending";
+ if(hasReplacement){
+  const dot=$("bklInviteDot");if(dot)dot.hidden=false;
+  $("bklBottomAccount")?.setAttribute("aria-label","Konto, offene Ersatzanfrage");
+  if(key!==renderedKey&&$("bklInviteAnnouncement"))$("bklInviteAnnouncement").textContent="Du hast eine Ersatzanfrage. Du findest sie unter Konto.";
+ }
+ if(key===renderedKey)return; renderedKey=key;host.hidden=true;host.replaceChildren();
+ if(Array.isArray(notices)&&notices.length){host.append(node("h3","MITTEILUNGEN","admin-section-title"));for(const n of notices){host.append(node("strong",n.title),node("p",n.message));}host.hidden=false;}
+ if(!offer||offer.event_id!==ev||!offer.documents)return;
+ host.hidden=false;host.append(node("h3","ERSATZTEILNAHME","admin-section-title"),node("p","Team: "+offer.team_name));
+ if(offer.status==="accepted"){host.append(node("p","Zugestimmt. Die Orga muss den Wechsel verbindlich abschließen."));return;}
+ const d=offer.documents,form=node("div"),checkRows=[],status=node("p",null,"payment-meta");status.setAttribute("role","status");
+ function check(label,key){const row=node("label"),c=node("input");c.type="checkbox";row.className="checkbox-row";row.append(c,node("span",label));form.append(row);checkRows.push([key,c]);}
+ function pdf(key,label){const x=d[key];if(!x||!x.path)return false;const a=node("a",label+" (Fassung "+x.version+")");a.href=bklLegalUrl({storage_path:x.path});a.target="_blank";a.rel="noopener noreferrer";form.append(a);return true;}
+ if(!pdf("terms","Teilnahmebedingungen öffnen")||!pdf("privacy","Datenschutz öffnen")||!Array.isArray(d.rules?.entries)||!d.risks?.text||!d.alcohol?.text){host.append(node("p","Teilnahmeunterlagen fehlen."));return;}
+ check("Ich akzeptiere die Teilnahmebedingungen.","terms");check("Ich habe den Datenschutz gelesen und bestätige ihn.","privacy");
+ form.append(node("h4","Regelwerk"));for(const r of d.rules.entries)form.append(node("p",r));check("Ich bestätige das Regelwerk.","rules");
+ form.append(node("p",d.risks.text));check("Ich bestätige diesen Hinweis.","risks");
+ form.append(node("p",d.alcohol.text));check("Ich bestätige die Hinweise zu Alkohol und Alter.","alcohol");
+ check("Meine Angaben sind richtig.","accuracy");check("Ich willige freiwillig in Foto-/Videoaufnahmen ein (Gruppenaufnahmen können ausgenommen sein).","photo");
+ const button=node("button","ERSATZTEILNAHME BESTÄTIGEN","btn btn-orange");button.type="button";form.append(button,status);host.append(form);
+ const liveForm=()=>renderedOwner===owner&&renderedKey===key&&host.isConnected&&form.isConnected&&currentAuthUser?.id===viewer&&demoLoggedIn&&!isOrganizerRole()&&!currentProfile?.account_locked&&publicEvent()?._dbId===ev;
+ button.onclick=async()=>{if(!liveForm()||button.disabled)return;const checked=Object.fromEntries(checkRows.map(([k,c])=>["p_"+k,c.checked]));if(["terms","privacy","rules","risks","alcohol","accuracy"].some(k=>!checked["p_"+k])){status.textContent="Bitte alle Pflichtangaben bestätigen.";return;}
+ button.disabled=true;try{const ok=await call("bkl_accept_replacement_offer",{p_event:ev,p_offer:offer.id,p_documents:d,...checked});if(ok!==true)throw Error("Bestätigung nicht mehr gültig. Bitte neu laden.");if(liveForm())await refreshAccount();}catch(e){if(liveForm()){status.textContent=e.message;button.disabled=false;}}};
+}
+window.bklReplacement={mountAdmin,refreshAccount};
+})();
+
+
