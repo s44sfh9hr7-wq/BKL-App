@@ -538,12 +538,11 @@
         <div class="team-admin-toolbar">
           <input id="teamAdminSearch" type="search" placeholder="Team, Alias oder Name suchen …">
           <select id="teamAdminFilter">
-            <option value="all">Alle Status</option>
-            <option value="draft">Entwurf</option>
-            <option value="submitted">Anmeldung eingegangen</option>
-            <option value="confirmed">Teilnahme bestätigt</option>
-            <option value="review">Prüfung erforderlich</option>
-          </select>
+<option value="all">Alle Status</option><option value="forming">Entwurf</option>
+<option value="submitted">Anmeldung eingegangen</option><option value="payment_open">Zahlung offen</option>
+<option value="payment_confirmed">Zahlung bestätigt</option><option value="participation_confirmed">Teilnahme bestätigt</option>
+<option value="review_required">Prüfung erforderlich</option><option value="withdrawn">Zurückgezogen</option>
+</select>
         </div>
 
         <div id="teamAdminList" class="team-admin-list"></div>
@@ -749,7 +748,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./assets/bkl-qr-core.js"></script>
 <script src="./supabase-config.js"></script>
-<script src="app.js?v=aenderungsprotokoll-1"></script>
+<script src="app.js?v=orga-team-notizen-1"></script>
 <script src="registration-status.js?v=1"></script>
 <script src="race-v0987.js?v=probelauf-start-1"></script>
 <script src="sponsors-v0989.js"></script>

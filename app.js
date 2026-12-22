@@ -93,7 +93,7 @@ scrim.addEventListener("click",closeMenu);
 const modal = $("modal");
 
 function showPage(page){
-  if(page!=="admin")window.bklAuditAdmin?.hide();
+  if(page!=="admin"){window.bklAuditAdmin?.hide();window.bklOrgaTeams?.hide();}
   document.querySelectorAll(".page").forEach(el=>el.classList.remove("active-page"));
   let target = $("homePage");
   if(page === "events") target = $("eventsPage");
@@ -802,6 +802,7 @@ function openGuidedPublish(){
 }
 function renderAdminRole(){
   window.bklAuditAdmin?.checkContext();
+  window.bklOrgaTeams?.check();
   const roleLine=$("adminRoleLine"), system=$("systemAdminModule"), accounts=$("accountsAdminModule"), badge=$("globalRoleBadge");
   if(roleLine) roleLine.textContent = demoRole==="master" ? "Angemeldet als Master-Admin" : "Angemeldet als Orga-Team-Mitglied";
   if(badge){
@@ -1111,82 +1112,9 @@ if(logoutBtn) logoutBtn.addEventListener("click",async()=>{
   showPage("account");
 });
 
-const TEAM_STORAGE_KEY="bkl-v0969-teams";
-const defaultAdminTeams=[];
-let adminTeams=[];
-let selectedAdminTeamId=null;
-function loadAdminTeams(){
- try{adminTeams=JSON.parse(localStorage.getItem(TEAM_STORAGE_KEY))||[];}
- catch(e){adminTeams=[];}
-}
-function saveAdminTeams(){localStorage.setItem(TEAM_STORAGE_KEY,JSON.stringify(adminTeams));}
-function teamStatusLabel(s){return ({draft:"ENTWURF",submitted:"ANMELDUNG EINGEGANGEN",confirmed:"TEILNAHME BESTÄTIGT",review:"PRÜFUNG ERFORDERLICH"})[s]||s;}
-function teamStatusClass(s){return "team-status-"+s;}
-function openTeamAdmin(){
- $("adminWorkspace")?.classList.add("hidden"); $("eventAdminPanel")?.classList.add("hidden");
- $("teamAdminPanel")?.classList.remove("hidden"); $("teamAdminDetail")?.classList.add("hidden");
- renderAdminTeams(); $("teamAdminPanel")?.scrollIntoView({behavior:"smooth",block:"start"});
-}
-function renderAdminTeams(){
- const q=($("teamAdminSearch")?.value||"").toLowerCase(), f=$("teamAdminFilter")?.value||"all";
- const rows=adminTeams.filter(t=>(f==="all"||t.status===f)&&
-   (t.name.toLowerCase().includes(q)||t.members.some(m=>(m.alias+" "+m.real).toLowerCase().includes(q))));
- if($("teamCountBadge")) $("teamCountBadge").textContent=`${rows.length} TEAM${rows.length===1?"":"S"}`;
- const list=$("teamAdminList"); if(!list)return;
- list.innerHTML=rows.length?rows.map(t=>`
-  <button class="team-admin-card" data-team-id="${t.id}">
-   <div><strong>${t.name}</strong><small>${t.members.length}/4 Teilnehmer · Kapitän: ${t.members.find(m=>m.captain)?.alias||"–"}</small></div>
-   <div class="team-card-right"><span class="team-status ${teamStatusClass(t.status)}">${teamStatusLabel(t.status)}</span><small>Zahlung: ${t.payment==="confirmed"?"bestätigt":"offen"}</small></div>
-  </button>`).join(""):`<div class="empty-state"><h3>NOCH KEINE TEAMS</h3><p>Für diesen BKL sind noch keine echten Teams vorhanden.</p></div>`;
- list.querySelectorAll("[data-team-id]").forEach(b=>b.addEventListener("click",()=>openTeamDetail(b.dataset.teamId)));
-}
-function openTeamDetail(id){
- selectedAdminTeamId=id; const t=adminTeams.find(x=>x.id===id); if(!t)return;
- $("teamAdminList")?.classList.add("hidden"); $("teamAdminDetail")?.classList.remove("hidden");
- const consentDone=t.members.filter(m=>m.consents).length;
- $("teamDetailContent").innerHTML=`
-  <div class="team-detail-head"><div><span class="eyebrow">TEAM</span><h2>${t.name}</h2></div><span class="team-status ${teamStatusClass(t.status)}">${teamStatusLabel(t.status)}</span></div>
-  ${t.note?`<div class="team-review-warning">⚠ ${t.note}</div>`:""}
-  <div class="team-detail-facts">
-   <div><small>TEILNEHMER</small><strong>${t.members.length}/4</strong></div>
-   <div><small>BESTÄTIGUNGEN</small><strong>${consentDone}/${t.members.length}</strong></div>
-   <div><small>ZAHLUNG</small><strong>${t.payment==="confirmed"?"BESTÄTIGT":"OFFEN"}</strong></div>
-   <div><small>EINGEREICHT</small><strong>${t.submitted}</strong></div>
-  </div>
-  <h3 class="admin-section-title">TEILNEHMER</h3>
-  <div class="member-admin-list">${t.members.map((m,i)=>`
-   <div class="member-admin-row">
-    <div><strong>${m.alias}${m.captain?' <span class="captain-chip">KAPITÄN</span>':''}</strong><small>${m.real} · ${m.email}<br>Geb.: ${m.dob.split("-").reverse().join(".")}</small></div>
-    <div class="member-admin-state"><span>${m.consents?"✓ Bestätigt":"! Offen"}</span>${t.status!=="draft"?`<button class="mini-action" data-replace-index="${i}">ERSETZEN</button>`:""}</div>
-   </div>`).join("")}</div>
-  <label class="team-note-label">Interne Orga-Notiz<textarea id="teamInternalNote" rows="3" placeholder="Nur für Orga/Master sichtbar">${t.note||""}</textarea></label>
-  <div class="event-admin-actions"><button id="saveTeamNoteBtn" class="btn btn-outline">NOTIZ SPEICHERN</button></div>
-  <div class="team-log"><strong>LETZTE VERWALTUNG</strong><small>${t.lastChange||"Noch keine administrative Änderung."}</small></div>`;
- $("teamDetailContent").querySelectorAll("[data-replace-index]").forEach(b=>b.addEventListener("click",()=>replaceParticipant(Number(b.dataset.replaceIndex))));
- $("saveTeamNoteBtn")?.addEventListener("click",()=>{t.note=$("teamInternalNote").value.trim();t.lastChange=`Orga-Notiz geändert · ${new Date().toLocaleString("de-DE")}`;saveAdminTeams();showModal("Notiz gespeichert","Die interne Orga-Notiz wurde lokal gespeichert.",[{label:"OK"}]);});
-}
-function replaceParticipant(idx){
- const t=adminTeams.find(x=>x.id===selectedAdminTeamId), old=t?.members[idx]; if(!t||!old)return;
- showModal("Teilnehmer ersetzen",`„${old.alias}“ wird administrativ ersetzt. Der Ersatz muss ein BKL-Konto besitzen, die Altersgrenze erfüllen und seine persönlichen Bestätigungen selbst abgeben.`,[
-  {label:"ABBRECHEN"},
-  {label:"ERSATZ VORBEREITEN",onClick:()=>{
-    const alias=prompt("Alias des Ersatzteilnehmers:"); if(!alias)return;
-    const real=prompt("Vor- und Nachname des Ersatzteilnehmers:"); if(!real)return;
-    const email=prompt("E-Mail-Adresse des Ersatzteilnehmers:"); if(!email)return;
-    t.members[idx]={alias:alias.trim(),real:real.trim(),email:email.trim(),dob:"1990-01-01",captain:old.captain,consents:false};
-    t.status="review"; t.note=`Ersatzteilnehmer ${alias.trim()} muss persönliche Bestätigungen abgeben.`;
-    t.lastChange=`Teilnehmer ersetzt: ${old.alias} → ${alias.trim()} · ${new Date().toLocaleString("de-DE")} · Orga`;
-    saveAdminTeams(); openTeamDetail(t.id);
-    showModal("Ersatz vorbereitet","Der neue Teilnehmer wurde eingetragen und das Team auf „Prüfung erforderlich“ gesetzt. Die endgültige Teilnahmebestätigung darf erst nach den persönlichen Zustimmungen erfolgen.",[{label:"OK"}]);
-  }}
- ]);
-}
-$("teamAdminSearch")?.addEventListener("input",renderAdminTeams);
-$("teamAdminFilter")?.addEventListener("change",renderAdminTeams);
-$("teamDetailBack")?.addEventListener("click",()=>{$("teamAdminDetail")?.classList.add("hidden");$("teamAdminList")?.classList.remove("hidden");renderAdminTeams();});
-loadAdminTeams();
-
-
+// The previous browser-local demo is not a real roster.
+const adminTeams=[];
+function openTeamAdmin(){window.bklOrgaTeams?.open();}
 function eur(v){return Number(v||0).toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2})+" €";}
 let openBklPaymentPanel;
 function openPaymentAdmin(){return openBklPaymentPanel();}
@@ -1933,6 +1861,7 @@ function jumpToPanel(panel){
 function jumpToOpenAdminModule(){requestAnimationFrame(()=>requestAnimationFrame(()=>{const p=[...document.querySelectorAll(".admin-workspace")].find(x=>!x.classList.contains("hidden"));if(p)p.scrollIntoView({behavior:"smooth",block:"start"});}));}
 function closeAdminPanels(){
   window.bklAuditAdmin?.hide();
+  window.bklOrgaTeams?.hide();
   rulesOpenSeq++;rulesEditor=null;
   $("adminWorkspace")?.classList.add("hidden");
   $("eventAdminPanel")?.classList.add("hidden");
@@ -3482,5 +3411,100 @@ function open(){
  jumpToPanel(host);
 }
 window.bklAuditAdmin={open,hide,checkContext};
+
+})();
+
+;(()=>{
+const panel=$("teamAdminPanel"),list=$("teamAdminList"),detail=$("teamAdminDetail"),content=$("teamDetailContent");
+const labels={forming:"ENTWURF",submitted:"ANMELDUNG EINGEGANGEN",payment_open:"ZAHLUNG OFFEN",payment_confirmed:"ZAHLUNG BESTÄTIGT",participation_confirmed:"TEILNAHME BESTÄTIGT",review_required:"PRÜFUNG ERFORDERLICH",withdrawn:"ZURÜCKGEZOGEN"};
+const memberLabels={active:"Aktiv",requested:"Beitrittsanfrage",invited:"Eingeladen"};
+let ctx=null,rows=[],seq=0,selected=null;
+const pendingNotes=new Map();
+const el=(tag,text,cls)=>{const x=document.createElement(tag);if(text!=null)x.textContent=String(text);if(cls)x.className=cls;return x;};
+function context(){return demoLoggedIn&&currentAuthUser?.id&&isOrganizerRole()&&!currentProfile?.account_locked&&eventData?._dbId&&$("adminPage")?.classList.contains("active-page")?{user:currentAuthUser.id,event:eventData._dbId,role:demoRole}:null;}
+const same=(a,b)=>a&&b&&a.user===b.user&&a.event===b.event&&a.role===b.role;
+const current=(token,subject)=>token===seq&&same(ctx,subject)&&same(subject,context());
+async function rpc(name,args){if(!window.bklSupabase)throw Error("Nicht verbunden");const {data,error}=await window.bklSupabase.rpc(name,args);if(error)throw error;return data;}
+function clear(){seq++;ctx=null;selected=null;rows=[];content?.replaceChildren();list?.replaceChildren();detail?.classList.add("hidden");panel?.classList.add("hidden");}
+function check(){if(ctx&&!same(ctx,context()))clear();}
+function draw(){
+ if(!same(ctx,context())){clear();return;}
+ const q=($("teamAdminSearch").value||"").toLowerCase(),f=$("teamAdminFilter").value;
+ const displayed=rows.filter(t=>(f==="all"||t.status===f)&&[t.name,...(t.members||[]).flatMap(m=>[m.alias,m.first_name,m.last_name])].some(x=>String(x||"").toLowerCase().includes(q)));
+ $("teamCountBadge").textContent=displayed.length+" TEAMS";
+ list.replaceChildren();
+ for(const t of displayed){
+  const button=el("button",null,"team-admin-card");
+  const heading=el("div");heading.append(el("strong",t.name||"Team"),el("small",(t.members||[]).filter(m=>m.membership==="active").length+"/4 aktive Teilnehmer"));
+  const right=el("div",null,"team-card-right");right.append(el("span",labels[t.status]||"Unbekannter Status","team-status"),el("small","Zahlung: "+(t.paid?"bestätigt":"offen")));
+  button.append(heading,right);button.onclick=()=>void openTeam(t);list.append(button);
+ }
+ if(!displayed.length)list.append(el("p","Keine Teams für diese Auswahl."));
+}
+async function open(){
+ clear();const subject=context();if(!subject)return;
+ ctx=subject;const token=++seq;panel.classList.remove("hidden");list.classList.remove("hidden");
+ list.textContent="Teams werden geladen …";$("teamCountBadge").textContent="…";
+ jumpToPanel(panel);
+ try{
+  const result=await rpc("bkl_orga_team_roster",{p_event:subject.event});
+  if(!current(token,subject))return;
+  if(!Array.isArray(result))throw Error("Daten nicht verfügbar");
+  rows=result;draw();
+ }catch{if(current(token,subject)){list.textContent="Teamübersicht konnte nicht geladen werden. Öffne das Modul erneut.";}}
+}
+async function openTeam(t){
+ if(!same(ctx,context()))return;
+ const subject=ctx,token=++seq;selected=t.id;
+ list.classList.add("hidden");detail.classList.remove("hidden");content.replaceChildren();
+ const h=el("div",null,"team-detail-head");h.append(el("h2",t.name),el("span",labels[t.status]||"Unbekannter Status","team-status"));content.append(h);
+ content.append(el("h3","TEILNEHMER","admin-section-title"));
+ const members=el("div",null,"member-admin-list");
+ for(const m of t.members||[]){
+  const row=el("div",null,"member-admin-row"),name=el("div"),status=el("div",null,"member-admin-state");
+  name.append(el("strong",m.alias||[m.first_name,m.last_name].filter(Boolean).join(" ")||"Konto"),el("small",[m.first_name,m.last_name].filter(Boolean).join(" ")+(m.captain?" · Kapitän":"")));
+  status.append(el("span",memberLabels[m.membership]||"Status unbekannt"),el("small",m.consents?"Grundbestätigungen vorhanden":"Bestätigungen offen"));
+  row.append(name,status);members.append(row);
+ }
+ content.append(members);
+ content.append(el("p","Teilnehmerwechsel ist derzeit noch nicht freigeschaltet.","payment-meta"));
+ const heading=el("h3","INTERNE ORGA-NOTIZEN","admin-section-title"),results=el("div"),help=el("p","Nur Orga und Master-Admins. Notizen werden gemeinsam gespeichert.","payment-meta"),label=el("label","Neue Notiz"),field=el("textarea"),button=el("button","NOTIZ SPEICHERN","btn btn-outline"),feedback=el("p",null,"payment-meta");
+ field.rows=3;field.maxLength=1000;label.className="team-note-label";label.append(field);button.type="button";feedback.setAttribute("role","status");
+ content.append(heading,help,results,label,button,feedback);
+ const still=()=>current(token,subject)&&selected===t.id;
+ async function notes(){
+  results.textContent="Notizen werden geladen …";
+  try{
+   const r=await rpc("bkl_orga_team_notes",{p_event:subject.event,p_team:t.id,p_action:"list"});
+   if(!still())return;
+   if(!r?.ok||!Array.isArray(r.notes))throw Error("Antwort fehlt");
+   results.replaceChildren();
+   if(!r.notes.length){results.append(el("p","Noch keine Notiz."));return;}
+   for(const n of r.notes){
+    const row=el("div",null,"payment-card");const stamp=new Date(n.created_at);
+    row.append(el("p",n.note),el("small",Number.isFinite(stamp.getTime())?stamp.toLocaleString("de-DE",{timeZone:"Europe/Berlin"}):""));results.append(row);
+   }
+  }catch{if(still())results.textContent="Notizen konnten nicht geladen werden.";}
+ }
+ button.onclick=async()=>{
+  if(!still()||button.disabled)return;
+  const note=field.value.trim();if(!note||note.length>1000){feedback.textContent="Bitte eine Notiz eingeben.";return;}
+  const key=JSON.stringify([subject.user,subject.event,t.id,note]);
+  const request=pendingNotes.get(key)||crypto.randomUUID();pendingNotes.set(key,request);
+  button.disabled=true;field.disabled=true;feedback.textContent="Wird gespeichert …";
+  try{
+   const r=await rpc("bkl_orga_team_notes",{p_event:subject.event,p_team:t.id,p_action:"add",p_request:request,p_note:note});
+   if(!r?.ok||r.id!==request)throw Error("Speicherung unklar");
+   pendingNotes.delete(key);
+   if(!still())return;field.value="";feedback.textContent="Notiz gespeichert.";await notes();
+  }catch{if(still())feedback.textContent="Speicherstand unklar. Dieselbe Notiz erneut versuchen, nicht doppelt eingeben.";}
+  finally{if(still()){button.disabled=false;field.disabled=false;}}
+ };
+ await notes();if(still())jumpToPanel(detail);
+}
+$("teamAdminSearch")?.addEventListener("input",()=>{if(ctx&&!selected)draw();});
+$("teamAdminFilter")?.addEventListener("change",()=>{if(ctx&&!selected)draw();});
+$("teamDetailBack")?.addEventListener("click",()=>{if(!same(ctx,context()))return;seq++;selected=null;detail.classList.add("hidden");content.replaceChildren();list.classList.remove("hidden");draw();});
+window.bklOrgaTeams={open,hide:clear,check};
 
 })();
