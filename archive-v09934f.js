@@ -6,7 +6,7 @@ const completed=e=>e && e.type!=='test' && (['completed','archived'].includes(e.
 async function refreshArchive(){
  const card=document.querySelector('.past-event-card[data-page="past-event"]');
  if(!card||!window.bklSupabase)return;
- const {data,error}=await window.bklSupabase.from('bkl_event_state').select('id,app_data');
+ const {data,error}=await window.bklSupabase.rpc('bkl_public_event_metadata',{p_event_id:null});
  if(error){console.warn('BKL Archiv:',error.message);return;}
  archiveEvents=(data||[]).map(r=>({...r.app_data,_dbId:r.id})).filter(completed).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
  if(!archiveEvents.length){card.style.display='none';return;}

@@ -15,8 +15,8 @@ async function reload(){if(!sb())throw Error('Supabase nicht verbunden');
   const legacyEdition=evs.filter(x=>x.event_date==='2026-05-30'&&String(x.title||'').trim().toLocaleLowerCase('de')==='bierkistenlauf 2026'&&x.published);
   const links=[...new Set(legacyEdition.map(x=>x.source_event_id).filter(Boolean))];
   if(links.length&&legacyEdition.some(x=>!x.source_event_id)){
-   const {data}=await sb().from('bkl_event_state').select('id,kind:app_data->>type').in('id',links);
-   const regular=(data||[]).filter(x=>x.kind==='regular');
+   const {data}=await sb().rpc('bkl_public_event_metadata',{p_event_id:null});
+   const regular=(data||[]).filter(x=>links.includes(x.id)&&x.app_data?.type==='regular');
    if(regular.length===1)regularArchiveLinks.add(regular[0].id);
   }
  }
