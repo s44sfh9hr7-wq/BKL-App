@@ -1121,9 +1121,20 @@ function openTeamAdmin(){window.bklOrgaTeams?.open();}
 function eur(v){return Number(v||0).toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2})+" €";}
 let openBklPaymentPanel;
 function openPaymentAdmin(){return openBklPaymentPanel();}
-if(window.BKL_PAYMENT_MAIL_ENABLED===true){
+{
 let paymentRequestSequence=0;
-let paymentTeams=[],paymentSearchState=null,paymentBooking=null;
+let paymentTeams=[],paymentSearchState=null,paymentSearchActor=null;
+function paymentContext(eventId,actor){
+ return demoLoggedIn&&currentAuthUser?.id===actor&&isOrganizerRole()&&!currentProfile?.account_locked&&eventData?._dbId===eventId&&eventData?.type!=="test"&&$("adminPage")?.classList.contains("active-page")&&!$("paymentAdminPanel")?.classList.contains("hidden");
+}
+const paymentPendingKey=(actor,event,team)=>"bkl-payment-pending-v1:"+JSON.stringify([actor,event,team]);
+function pendingPayment(actor,event,team){
+ const item=sessionStorage.getItem(paymentPendingKey(actor,event,team));
+ if(!item)return null;
+ const p=JSON.parse(item);
+ if(!p||!["cash","paypal"].includes(p.method)||!Number.isFinite(p.amount)||p.amount<0||typeof p.key!=="string")throw new Error("Unklarer Buchungsstand; bitte prüfen.");
+ return p;
+}
 const uuidBooking=()=>crypto.randomUUID();
 async function bklPaymentRpc(eventId, details={}){
  if(!window.bklSupabase||!eventId)throw new Error("Bitte zuerst eine gespeicherte BKL-Veranstaltung auswählen.");
@@ -1136,16 +1147,17 @@ async function openServerPaymentAdmin(){setTimeout(jumpToOpenAdminModule,0);
  $("paymentAdminPanel")?.classList.remove("hidden");$("paymentAdminDetail")?.classList.add("hidden");
  const list=$("paymentAdminList");list?.classList.remove("hidden");
  if(list)list.textContent="Lade die eingereichten Teams …";
- const seq=++paymentRequestSequence, id=eventData?._dbId;
- paymentTeams=[];paymentSearchState=null;
+ const seq=++paymentRequestSequence, id=eventData?._dbId,actor=currentAuthUser?.id;
+ paymentTeams=[];paymentSearchState=null;paymentSearchActor=null;
  try{
+  if(!paymentContext(id,actor)){if(list)list.textContent="Wähle zuerst einen regulären BKL aus. Testzahlungen findest du im privaten Probelauf.";return;}
   const rows=await bklPaymentRpc(id);
-  if(seq!==paymentRequestSequence||id!==eventData?._dbId)return;
-  paymentTeams=rows;paymentSearchState=id;renderPaymentTeams();
- }catch(e){if(list&&seq===paymentRequestSequence)list.textContent="Zahlungen nicht verfügbar: "+e.message;}
+  if(seq!==paymentRequestSequence||!paymentContext(id,actor))return;
+  paymentTeams=rows;paymentSearchState=id;paymentSearchActor=actor;renderPaymentTeams();
+ }catch(e){if(list&&seq===paymentRequestSequence&&paymentContext(id,actor))list.textContent="Zahlungen nicht verfügbar: "+e.message;}
 }
 function renderPaymentTeams(){
- if(!paymentSearchState||paymentSearchState!==eventData?._dbId)return;
+ if(!paymentContext(paymentSearchState,paymentSearchActor))return;
  const q=($("paymentAdminSearch")?.value||"").toLowerCase(),f=$("paymentAdminFilter")?.value||"all";
  const confirmed=t=>t.status==="participation_confirmed";
  const paid=t=>confirmed(t)||t.status==="payment_confirmed";
@@ -1157,35 +1169,46 @@ function renderPaymentTeams(){
  $("paymentAdminList").querySelectorAll("[data-pay-team]").forEach(b=>b.onclick=()=>openPaymentDetail(b.dataset.payTeam));
 }
 function openPaymentDetail(id){
- const t=paymentTeams.find(x=>x.id===id), eventId=paymentSearchState;if(!t||!eventId)return;
+ const t=paymentTeams.find(x=>x.id===id), eventId=paymentSearchState,actor=paymentSearchActor;if(!t||!eventId||!paymentContext(eventId,actor))return;
  const confirmed=t.status==="participation_confirmed";
- const bookable=["submitted","payment_open"].includes(t.status)&&eventData?.type!=="test";
+ let unresolved=null,invalidPending=false;
+ try{unresolved=pendingPayment(actor,eventId,id);}catch(e){invalidPending=true;}
+ const bookable=t.booking_enabled===true&&!invalidPending&&(["submitted","payment_open"].includes(t.status)||!!unresolved);
  $("paymentAdminList").classList.add("hidden");$("paymentAdminDetail").classList.remove("hidden");
  const remaining=Math.max(0,Number(t.expected)-Number(t.paid));
- const entry=bookable?'<div class="payment-entry"><label>Zahlungsart<select id="bklPayMethod"><option value="">Bitte wählen</option><option value="cash">Bar</option><option value="paypal">PayPal</option></select></label><label>Eingegangener Betrag<input id="bklPayAmount" type="number" min="0" step="0.01" value="'+remaining.toFixed(2)+'"></label></div><button id="bklBookPayment" class="btn btn-orange">ZAHLUNG VERBUCHEN</button><p class="payment-meta">Erst bei vollständiger Zahlung werden die Teilnahme bestätigt und die E-Mails eingeplant.</p>':(confirmed?"<p>Teilnahme bestätigt.</p>":"<p>Dieses Team kann hier noch nicht bestätigt werden.</p>");
+ const entry=bookable?'<div class="payment-entry"><label>Zahlungsart<select id="bklPayMethod"><option value="">Bitte wählen</option><option value="cash">Bar</option><option value="paypal">PayPal</option></select></label><label>Eingegangener Betrag<input id="bklPayAmount" type="number" min="0" step="0.01" value="'+remaining.toFixed(2)+'"></label></div><button id="bklBookPayment" class="btn btn-orange">ZAHLUNG VERBUCHEN</button><p class="payment-meta">Erst bei vollständiger Zahlung werden die Teilnahme bestätigt und die E-Mails eingeplant.</p>':(invalidPending||unresolved?"<p>Unklarer Buchungsstand. Bitte vor einer neuen Zahlung prüfen.</p>":confirmed?"<p>Teilnahme bestätigt.</p>":t.booking_enabled!==true?"<p>Zahlungsbuchung für diesen BKL noch nicht freigegeben.</p>":"<p>Dieses Team kann hier noch nicht bestätigt werden.</p>");
  $("paymentDetailContent").innerHTML='<div class="team-detail-head"><h2>'+escapeHtml(t.name)+'</h2></div><div class="payment-card"><h3>Zahlung</h3><p>Soll: <b>'+eur(t.expected)+'</b> · Verbucht: <b>'+eur(t.paid)+'</b> · Offen: <b>'+eur(remaining)+'</b></p>'+entry+'<p id="bklPaymentFeedback" role="status"></p></div><div class="payment-card"><h3>E-Mail-Protokoll</h3><p>'+Number(t.sent)+' vom Maildienst angenommen · '+Number(t.pending)+' ausstehend ('+Number(t.mail_errors)+' mit Versandfehler)</p></div>';
  const button=$("bklBookPayment");
  if(!button)return;
+ if(unresolved){
+  $("bklPayMethod").value=unresolved.method;$("bklPayAmount").value=unresolved.amount.toFixed(2);
+  $("bklPaymentFeedback").textContent="Eine Buchung ist noch ungeklärt. Nur dieselbe Buchung erneut versuchen.";
+ }
  button.addEventListener("click",()=>{
+  if(button.disabled||!paymentContext(eventId,actor)||paymentSearchState!==eventId||paymentSearchActor!==actor)return;
   const method=$("bklPayMethod").value,raw=$("bklPayAmount").value,amount=Number(raw);
   if(!method||!raw||!Number.isFinite(amount)||amount<0||amount>999999||!$("bklPayAmount").checkValidity()){
-   $("bklPaymentFeedback").textContent="Bitte trage Zahlungsart und einen gültigen Betrag ein.";return;
+    $("bklPaymentFeedback").textContent="Bitte trage Zahlungsart und einen gültigen Betrag ein.";return;
   }
   showModal("Zahlung verbuchen?",eur(amount)+" für "+t.name+".",[{label:"ABBRECHEN"},{label:"VERBUCHEN",action:async()=>{
    modal.close();
-   if(button.disabled||eventData?._dbId!==eventId)return;
+   if(button.disabled||!button.isConnected||!paymentContext(eventId,actor)||paymentSearchState!==eventId||paymentSearchActor!==actor)return;
    button.disabled=true;
-   const fingerprint=JSON.stringify([eventId,id,method,amount]);
-   if(!paymentBooking||paymentBooking.fingerprint!==fingerprint)paymentBooking={fingerprint,key:uuidBooking()};
    try{
-    const rows=await bklPaymentRpc(eventId,{p_team_id:id,p_method:method,p_amount:amount,p_request_id:paymentBooking.key});
-    paymentBooking=null;
-    if(paymentSearchState!==eventId||eventData?._dbId!==eventId)return;
+    const previous=pendingPayment(actor,eventId,id);
+    if(previous&&(previous.method!==method||previous.amount!==amount))
+      throw new Error("Zuerst die ungeklärte Buchung mit denselben Daten abgleichen.");
+    const booking=previous||{method,amount,key:uuidBooking()};
+    const storageKey=paymentPendingKey(actor,eventId,id);
+    sessionStorage.setItem(storageKey,JSON.stringify(booking));
+    const rows=await bklPaymentRpc(eventId,{p_team_id:id,p_method:method,p_amount:amount,p_request_id:booking.key});
     const updated=rows.find(x=>x.id===id);
-    if(!updated)throw new Error("Der Buchungsstatus konnte nicht abgerufen werden.");
+    if(updated?.request_receipt!==booking.key||!["booked","already_confirmed_no_booking"].includes(updated.request_outcome))throw new Error("Der Buchungsstatus konnte nicht eindeutig abgerufen werden.");
+    sessionStorage.removeItem(storageKey);
+    if(!paymentContext(eventId,actor)||paymentSearchState!==eventId||paymentSearchActor!==actor||!button.isConnected)return;
     paymentTeams=paymentTeams.map(x=>x.id===id?updated:x);openPaymentDetail(id);
-    $("bklPaymentFeedback").textContent=updated.status==="participation_confirmed"?"Teilnahme bestätigt. Versandstatus siehe unten.":"Teilzahlung verbucht. Es wurde keine E-Mail ausgelöst.";
-   }catch(e){if(button.isConnected){button.disabled=false;$("bklPaymentFeedback").textContent="Buchung nicht bestätigt: "+e.message;}}
+    $("bklPaymentFeedback").textContent=updated.request_outcome==="already_confirmed_no_booking"?"Das Team war bereits bestätigt. Diese Buchung wurde nicht durchgeführt. Bitte den Zahlungseingang prüfen.":updated.status==="participation_confirmed"?"Teilnahme bestätigt. Versandstatus siehe unten.":"Teilzahlung verbucht. Es wurde keine E-Mail ausgelöst.";
+   }catch(e){if(button.isConnected&&paymentContext(eventId,actor)){button.disabled=false;$("bklPaymentFeedback").textContent="Buchung nicht eindeutig bestätigt. Dieselbe Buchung erneut versuchen: "+e.message;}}
   }}]);
  });
 }
@@ -1195,14 +1218,6 @@ $("paymentDetailBack")?.addEventListener("click",openServerPaymentAdmin);
 
 
 openBklPaymentPanel=openServerPaymentAdmin;
-}else{
- openBklPaymentPanel=()=>{
-  setTimeout(jumpToOpenAdminModule,0);
-  for(const id of ["adminWorkspace","eventAdminPanel","teamAdminPanel","paymentAdminDetail"]) $(id)?.classList.add("hidden");
-  $("paymentAdminPanel")?.classList.remove("hidden");
-  const list=$("paymentAdminList");list?.classList.remove("hidden");
-  if(list)list.textContent="Zahlungsbuchung und Team-E-Mails sind in dieser Beta noch nicht freigeschaltet. Hier wird keine Zahlung gespeichert.";
- };
 }
 
 const RULES_KEY="bkl-v084-rules";
