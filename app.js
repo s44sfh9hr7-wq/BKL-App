@@ -139,6 +139,7 @@ function showPage(page){
   if(page === "gallery-moderation") target = $("galleryModerationPage");
   target.classList.add("active-page");
   if(page==="participation")void updatePublicRegistration();
+  if(page==="account"||page==="profile-data")void window.bklProfilePhoto?.refresh(true);
   if(page==="current-event")bklRenderStartMap(publicEvent());
   window.scrollTo({top:0, behavior:"smooth"});
   document.querySelectorAll(".bottom-nav button").forEach(b=>b.classList.remove("active"));
@@ -443,6 +444,7 @@ async function syncAuthState(){
   const wasOrganizer=isOrganizerRole();
   currentAuthUser=session?.user||null;
   demoLoggedIn=!!currentAuthUser;
+  window.bklProfilePhoto?.sessionChanged();
   renderBklTeamNotices();
   window.bklMyRegistration?.sessionChanged();
   if(demoLoggedIn) await loadOwnProfile(); else {currentProfile=null;demoRole="user";demoHasTeam=false;}
@@ -452,6 +454,7 @@ async function syncAuthState(){
     await window.bklSupabase.auth.signOut();
     clearPrivilegedEventMemory();
     currentAuthUser=null; currentProfile=null; demoLoggedIn=false; demoRole="user";
+    window.bklProfilePhoto?.sessionChanged();
     renderBklTeamNotices();
     showModal("Konto gesperrt",reason,[{label:"OK"}]);
   }
@@ -464,6 +467,7 @@ async function syncAuthState(){
 
 function renderAccountState(){
   window.bklOwnDeletion?.refresh();
+  void window.bklProfilePhoto?.refresh();
   const a=$("accountLoggedOut"),b=$("accountLoggedIn");
   if(!a||!b)return;
   a.classList.toggle("hidden",demoLoggedIn);
@@ -3227,6 +3231,7 @@ window.addEventListener("load", async()=>{
     if(currentAuthUser?.id!==session?.user?.id){clearPrivilegedEventMemory();demoRole="user";window.bklRegularConsent?.invalidate();}
     const previouslyOrganizer=isOrganizerRole();
     currentAuthUser=session?.user||null; demoLoggedIn=!!currentAuthUser;
+    window.bklProfilePhoto?.sessionChanged();
     renderBklTeamNotices();
     window.bklMyRegistration?.sessionChanged();
     if(event==="PASSWORD_RECOVERY"){showPage("password-recovery");return;}
@@ -4454,3 +4459,99 @@ async function bklSubmitWithTeamSize({team,event,scope,read,perform,returnToTest
  ]);
  return false;
 }
+
+
+// Personal profile photo: private to this account, no external image URLs or browser storage.
+;(()=>{
+  const input=$("bklProfilePhotoInput"),save=$("bklProfilePhotoSave"),cancel=$("bklProfilePhotoCancel"),remove=$("bklProfilePhotoRemove"),status=$("bklProfilePhotoStatus"),choose=$("bklProfilePhotoChoose");
+  if(!input||!save||!cancel||!remove||!status||!choose)return;
+  let owner=null,epoch=0,saved=null,draft=null,ready=false,busy=false;
+  const valid=value=>typeof value==="string"&&value.length<=196608&&value.length%4===0&&value.startsWith("/9j/")&&/^[A-Za-z0-9+/]+={0,2}$/.test(value);
+  function paint(id,value){
+    const host=$(id);if(!host)return;
+    const img=host.querySelector("img"),icon=host.querySelector("span");
+    if(valid(value)){img.src="data:image/jpeg;base64,"+value;img.hidden=false;icon.hidden=true;}
+    else{img.hidden=true;img.removeAttribute("src");icon.hidden=false;}
+  }
+  function draw(){
+    paint("bklAccountAvatar",saved);paint("bklProfileAvatar",draft||saved);
+    choose.disabled=busy||!owner||!ready;input.disabled=choose.disabled;
+    save.disabled=busy||!draft||!owner;cancel.disabled=busy||!draft;
+    remove.disabled=busy||!saved||!owner||!ready;
+    save.hidden=!draft;cancel.hidden=!draft;remove.hidden=!saved;
+  }
+  function sessionChanged(){
+    const next=demoLoggedIn?currentAuthUser?.id||null:null;
+    if(next===owner)return;
+    owner=next;++epoch;saved=null;draft=null;ready=false;busy=false;input.value="";status.textContent="";draw();
+  }
+  const current=(id,version)=>owner===id&&currentAuthUser?.id===id&&demoLoggedIn&&epoch===version;
+  const table=()=>window.bklSupabase.from("bkl_profile_photos");
+  async function refresh(force=false){
+    sessionChanged();
+    if(!owner||!window.bklSupabase||busy||draft||(!force&&ready))return;
+    if(!$("accountPage")?.classList.contains("active-page")&&!$("profileDataPage")?.classList.contains("active-page"))return;
+    const id=owner,version=++epoch;busy=true;status.textContent="Profilbild wird geladen …";draw();
+    try{
+      const {data,error}=await table().select("jpeg_base64").eq("profile_id",id).maybeSingle();
+      if(!current(id,version))return;
+      if(error)throw error;
+      if(data&&!valid(data.jpeg_base64))throw Error("Ungültiges Bild");
+      saved=data?.jpeg_base64||null;ready=true;status.textContent="";
+    }catch(_){if(current(id,version)){ready=false;status.textContent="Profilbild konnte nicht geladen werden. Öffne die Seite erneut.";}}
+    finally{if(current(id,version)){busy=false;draw();}}
+  }
+  async function convert(file){
+    if(!file||file.size>20*1024*1024||file.size===0)throw Error("Bitte wähle ein Bild bis 20 MB.");
+    if(file.type&&!/^image\/(jpeg|png|webp|gif|heic|heif|avif|bmp|tiff)$/i.test(file.type))throw Error("Bitte wähle eine Fotodatei, z. B. JPG oder PNG.");
+    const url=URL.createObjectURL(file);
+    try{
+      const img=new Image();
+      await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error("Dieses Foto kann nicht geöffnet werden. Bitte wähle JPG oder PNG."));img.src=url;});
+      const w=img.naturalWidth,h=img.naturalHeight;
+      if(!w||!h||w*h>60000000)throw Error("Das Bild ist zu groß. Bitte wähle ein kleineres Foto.");
+      const size=Math.min(w,h),canvas=document.createElement("canvas");
+      canvas.width=canvas.height=384;const ctx=canvas.getContext("2d",{alpha:false});
+      if(!ctx)throw Error("Bildbearbeitung nicht verfügbar.");
+      ctx.fillStyle="#151515";ctx.fillRect(0,0,384,384);
+      ctx.drawImage(img,(w-size)/2,(h-size)/2,size,size,0,0,384,384);
+      for(const q of [.85,.7,.55,.4]){
+        const value=canvas.toDataURL("image/jpeg",q).split(",")[1];
+        if(valid(value))return value;
+      }
+      throw Error("Das Foto konnte nicht verkleinert werden.");
+    }finally{URL.revokeObjectURL(url);}
+  }
+  choose.addEventListener("click",()=>input.click());
+  input.addEventListener("change",async()=>{
+    sessionChanged();const file=input.files?.[0];input.value="";if(!owner||!file||busy||!ready)return;
+    const id=owner,version=++epoch;busy=true;draft=null;status.textContent="Foto wird vorbereitet …";draw();
+    try{const photo=await convert(file);if(current(id,version)){draft=photo;status.textContent="Vorschau – erst mit Speichern wird das Foto übernommen.";}}
+    catch(e){if(current(id,version))status.textContent=e.message||"Foto konnte nicht geöffnet werden.";}
+    finally{if(current(id,version)){busy=false;draw();}}
+  });
+  cancel.addEventListener("click",()=>{if(busy)return;draft=null;status.textContent="";draw();});
+  save.addEventListener("click",async()=>{
+    sessionChanged();if(!owner||!draft||busy||!ready)return;
+    const id=owner,version=++epoch,photo=draft;busy=true;status.textContent="Profilbild wird gespeichert …";draw();
+    try{
+      const {data,error}=await table().upsert({profile_id:id,jpeg_base64:photo},{onConflict:"profile_id"}).select("profile_id").single();
+      if(!current(id,version))return;if(error||data?.profile_id!==id)throw Error("Speicherung nicht bestätigt");
+      saved=photo;draft=null;status.textContent="Profilbild gespeichert.";
+    }catch(_){if(current(id,version))status.textContent="Profilbild konnte nicht gespeichert werden. Bitte erneut versuchen.";}
+    finally{if(current(id,version)){busy=false;draw();}}
+  });
+  remove.addEventListener("click",async()=>{
+    sessionChanged();if(!owner||!saved||busy||!ready)return;
+    const id=owner,version=++epoch;busy=true;status.textContent="Profilbild wird entfernt …";draw();
+    try{
+      const {error}=await table().delete().eq("profile_id",id).select("profile_id");
+      if(!current(id,version))return;if(error)throw error;
+      const check=await table().select("jpeg_base64").eq("profile_id",id).maybeSingle();
+      if(!current(id,version))return;if(check.error||check.data)throw Error("Entfernen nicht bestätigt");
+      saved=null;draft=null;status.textContent="Profilbild entfernt.";
+    }catch(_){if(current(id,version))status.textContent="Entfernen konnte nicht bestätigt werden. Bitte erneut versuchen.";}
+    finally{if(current(id,version)){busy=false;draw();}}
+  });
+  window.bklProfilePhoto={sessionChanged,refresh};draw();
+})();

@@ -10,6 +10,15 @@
   <link rel="stylesheet" href="styles.css?v=dokumente-rechts-1" />
   <link rel="stylesheet" href="race-admin-layout.css?v=1" />
   <link rel="stylesheet" href="team-dialog.css?v=4" />
+<style>
+.bkl-photo-avatar{position:relative;flex:0 0 auto;overflow:hidden;padding:0;border:1px solid #e5a331;color:#fff}
+.bkl-photo-avatar img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}
+.bkl-photo-avatar [hidden],#bklProfilePhotoPanel [hidden]{display:none!important}
+.bkl-photo-preview{width:112px;height:112px;margin:6px auto}
+#bklAccountAvatar{cursor:pointer}
+#bklProfilePhotoPanel .full-btn{margin-top:0}
+#bklProfilePhotoPanel .payment-meta{font-size:13px;color:#b9b9b9;line-height:1.45}
+</style>
 </head>
 <body>
   <header class="topbar">
@@ -261,7 +270,7 @@
         <button id="createAccountBtn" class="btn btn-outline full-btn" data-page="register">KONTO ERSTELLEN</button>
       </div>
       <div id="accountLoggedIn" class="account-panel hidden">
-        <div class="profile-top"><div class="profile-avatar">👤</div><div><span class="eyebrow">REGISTRIERTER NUTZER</span><h2>DEIN BKL-KONTO</h2><p id="accountIdentity">–</p></div></div>
+        <div class="profile-top"><button type="button" class="profile-avatar bkl-photo-avatar" id="bklAccountAvatar" data-page="profile-data" aria-label="Profilbild bearbeiten"><span aria-hidden="true">👤</span><img hidden alt="Dein Profilbild"></button><div style="min-width:0;overflow-wrap:anywhere"><span class="eyebrow">REGISTRIERTER NUTZER</span><h2>DEIN BKL-KONTO</h2><p id="accountIdentity">–</p><button class="account-link" style="text-align:left;padding:6px 0 0" type="button" data-page="profile-data">Profilbild bearbeiten</button></div></div>
         <section id="bklAccountInvitations" class="bkl-invitation-list" aria-label="Teameinladungen" hidden></section>
         <div class="account-status-card"><span>LIVE-KARTE</span><strong>FREIGESCHALTET ✓</strong></div>
         <div class="account-actions-grid">
@@ -723,6 +732,17 @@
   <!-- V0.10.0.0.2: Konto bearbeiten -->
   <main id="profileDataPage" class="page">
     <section class="bkl-public-tool"><span class="eyebrow">MEIN BKL-KONTO</span><h1>PERSÖNLICHE DATEN</h1>
+      <section id="bklProfilePhotoPanel" class="public-profile-form">
+        <h2>PROFILBILD</h2>
+        <div id="bklProfileAvatar" class="profile-avatar bkl-photo-avatar bkl-photo-preview"><span aria-hidden="true">👤</span><img hidden alt="Vorschau deines Profilbildes"></div>
+        <p class="payment-meta">Freiwillig. Nur in deinem eigenen Konto sichtbar. Dein Foto wird quadratisch zugeschnitten und verkleinert.</p>
+        <input id="bklProfilePhotoInput" type="file" accept="image/*" hidden>
+        <button id="bklProfilePhotoChoose" type="button" class="btn btn-outline full-btn" disabled>FOTO AUSWÄHLEN</button>
+        <button id="bklProfilePhotoSave" type="button" class="btn btn-orange full-btn" hidden disabled>PROFILBILD SPEICHERN</button>
+        <button id="bklProfilePhotoCancel" type="button" class="btn btn-outline full-btn" hidden disabled>ABBRECHEN</button>
+        <button id="bklProfilePhotoRemove" type="button" class="btn btn-outline full-btn" hidden disabled>PROFILBILD ENTFERNEN</button>
+        <p id="bklProfilePhotoStatus" role="status" aria-live="polite"></p>
+      </section>
       <form id="personalProfileForm" class="public-profile-form">
         <label>Vorname<input class="text-field" id="profileFirstName" autocomplete="given-name" required></label>
         <label>Nachname<input class="text-field" id="profileLastName" autocomplete="family-name" required></label>
@@ -789,7 +809,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./assets/bkl-qr-core.js"></script>
 <script src="./supabase-config.js"></script>
-<script src="app.js?v=1.0-registration-window-1"></script>
+<script src="app.js?v=1.0-profile-photo-1"></script>
 <script src="registration-status.js?v=1.0"></script>
 <script src="race-v0987.js?v=1.0"></script>
 <script src="sponsors-v0989.js?v=1.0"></script>
