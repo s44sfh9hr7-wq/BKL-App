@@ -733,10 +733,27 @@
       </form>
       <form id="profileEmailForm" class="public-profile-form"><h2>E-MAIL ÄNDERN</h2><label>Neue E-Mail-Adresse<input class="text-field" id="profileEmail" type="email" autocomplete="email" required></label><button class="btn btn-outline full-btn" type="submit">E-MAIL-ÄNDERUNG ANFORDERN</button><p id="profileEmailStatus" role="status"></p></form>
       <form id="profilePasswordForm" class="public-profile-form"><h2>PASSWORT ÄNDERN</h2><label>Neues Passwort<input class="text-field" id="profileNewPassword" type="password" autocomplete="new-password" minlength="8" required></label><button class="btn btn-outline full-btn" type="submit">PASSWORT AKTUALISIEREN</button><p id="profilePasswordStatus" role="status"></p></form>
+<section id="selfDeleteAccount" class="public-profile-form hidden" hidden>
+ <h2>KONTO LÖSCHEN</h2>
+ <p class="payment-meta">Das Konto und die persönlichen Kontodaten werden endgültig gelöscht. Bei Team-, Orga-, Foto- oder historischen Bezügen muss die Orga den Fall zuerst prüfen.</p>
+ <button type="button" class="btn btn-outline full-btn" id="selfDeleteOpen">KONTO ENDGÜLTIG LÖSCHEN</button>
+ <p id="selfDeletePreviewStatus" role="status"></p>
+</section>
       <button class="btn btn-outline full-btn" data-page="account" type="button">ZURÜCK ZUM KONTO</button>
     </section>
   </main>
 
+<dialog id="selfDeleteDialog" class="bkl-team-dialog" aria-labelledby="selfDeleteTitle" aria-describedby="selfDeleteWarning">
+ <form id="selfDeleteForm" autocomplete="off" class="public-profile-form">
+  <h2 id="selfDeleteTitle">KONTO ENDGÜLTIG LÖSCHEN?</h2>
+  <p id="selfDeleteWarning">Dein Konto wird endgültig gelöscht. Diese Entscheidung lässt sich nicht rückgängig machen.</p>
+  <label>Aktuelles Passwort <input class="text-field" id="selfDeletePassword" type="password" autocomplete="current-password" required></label>
+  <label class="check-row"><input id="selfDeleteAccepted" type="checkbox" required> Ich will mein Konto endgültig löschen.</label>
+  <p id="selfDeleteStatus" role="status"></p>
+  <button type="button" class="btn btn-outline full-btn" id="selfDeleteCancel">ABBRECHEN</button>
+  <button type="submit" class="btn btn-orange full-btn" id="selfDeleteConfirm">ENDGÜLTIG LÖSCHEN</button>
+ </form>
+</dialog>
   <p id="bklInviteAnnouncement" class="bkl-sr-only" role="status"></p>
   <dialog id="bklTeamInputDialog" class="bkl-team-dialog" aria-labelledby="bklTeamInputTitle" aria-describedby="bklTeamInputHint">
     <form id="bklTeamInputForm" novalidate>
@@ -772,12 +789,13 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./assets/bkl-qr-core.js"></script>
 <script src="./supabase-config.js"></script>
-<script src="app.js?v=qr-security-1"></script>
+<script src="app.js?v=orga-team-konto-5"></script>
 <script src="registration-status.js?v=teilnahme-fassungen-kandidat"></script>
 <script src="race-v0987.js?v=probelauf-start-1"></script>
 <script src="sponsors-v0989.js"></script>
 <script src="results-v0990.js?v=qr-security-1"></script>
 <script src="news-v0991.js"></script>
 <script src="archive-v09934f.js?v=qr-security-1"></script>
+<script src="own-account-delete.js?v=kontoloeschung-1"></script>
 </body>
 </html>

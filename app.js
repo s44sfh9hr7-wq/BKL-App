@@ -459,6 +459,7 @@ async function syncAuthState(){
 }
 
 function renderAccountState(){
+  window.bklOwnDeletion?.refresh();
   const a=$("accountLoggedOut"),b=$("accountLoggedIn");
   if(!a||!b)return;
   a.classList.toggle("hidden",demoLoggedIn);
@@ -482,7 +483,75 @@ function renderTeamState(){
 
 function isOrganizerRole(){ return demoRole==="orga" || demoRole==="master"; }
 
+// Self-resignation controls; role is resolved by database membership, never client assertions.
+let bklOrgaReleaseBusy=false;
+function bklOwnOrgaIsCurrent(user){return !!user&&currentAuthUser?.id===user&&demoLoggedIn&&demoRole==="orga";}
+function renderBklOrgaRelease(){
+  const entry=$("accountAdminEntry");if(!entry)return;
+  let btn=$("bklOwnOrgaReleaseBtn");
+  if(!btn){
+    btn=document.createElement("button");btn.type="button";btn.id="bklOwnOrgaReleaseBtn";btn.className="btn btn-outline full-btn";
+    btn.textContent="ORGA-ROLLE FREIWILLIG ABGEBEN";entry.append(btn);btn.addEventListener("click",bklOwnOrgaRelease);
+  }
+  btn.hidden=!demoLoggedIn||demoRole!=="orga";btn.disabled=bklOrgaReleaseBusy||btn.hidden;
+  if(currentAuthUser?.id&&sessionStorage.getItem("bkl-orga-release-complete")===currentAuthUser.id&&demoRole==="user"){
+    sessionStorage.removeItem("bkl-orga-release-complete");
+    showModal("Orga-Rolle abgegeben","Dein BKL-Konto bleibt bestehen. Du bist jetzt ein normales Mitglied.",[{label:"OK"}]);
+  }
+}
+function bklOwnOrgaReleaseReload(user,complete){
+  if(currentAuthUser?.id!==user)return;
+  // Don't leave previously downloaded privileged event configuration in this browser.
+  [EVENT_STORAGE_KEY,ADMIN_SELECTED_EVENT_KEY,RULES_KEY,BONUS_KEY,RACE_KEY].forEach(k=>{try{localStorage.removeItem(k);}catch(_){}});
+  try{sessionStorage.removeItem("bklPendingScan");}catch(_){}
+  demoRole="user";eventData=null;adminEventList=[];window.BKL_EVENT_CACHE=[];
+  renderRoleState();showPage("account");
+  if(complete)sessionStorage.setItem("bkl-orga-release-complete",user);
+  location.reload();
+}
+async function bklOwnOrgaRelease(){
+  const user=currentAuthUser?.id;if(bklOrgaReleaseBusy||!bklOwnOrgaIsCurrent(user)||!window.bklSupabase)return;
+  bklOrgaReleaseBusy=true;renderBklOrgaRelease();
+  let membership=null;
+  try{
+    const {data,error}=await window.bklSupabase.rpc("bkl_orga_self_release");if(error)throw error;
+    if(!bklOwnOrgaIsCurrent(user))return;
+    if(data?.subject!==user||!data?.allowed||!data.membership)throw new Error("Keine aktive Orga-Rolle");
+    membership=data.membership;
+    showModal("Orga-Rolle wirklich abgeben?","Du verlierst in allen Geräten den Zugriff auf den Orga-Bereich und private Test-BKL. Dein normales BKL-Konto und die bisherigen historischen Daten bleiben unverändert. Nur Master-Admins können dich erneut ins Orga-Team berufen.",[
+      {label:"ABBRECHEN"}, {label:"ORGA-ROLLE ABGEBEN",action:async()=>{
+        if(bklOrgaReleaseBusy||!bklOwnOrgaIsCurrent(user))return;
+        bklOrgaReleaseBusy=true;renderBklOrgaRelease();modal.close();
+        try{
+          const {data:result,error}=await window.bklSupabase.rpc("bkl_orga_self_release",{p_membership:membership});if(error)throw error;
+          if(currentAuthUser?.id!==user)return;
+          if(result?.subject!==user||result?.released!==true)throw new Error("Keine bestätigte Rückmeldung.");
+          bklOwnOrgaReleaseReload(user,true);
+        }catch(e){if(currentAuthUser?.id===user){showModal("Orga-Status bitte prüfen","Die Abgabe konnte nicht bestätigt werden. Bitte lade deinen Kontostatus erneut. "+e.message,[{label:"KONTOSTATUS NEU LADEN",action:()=>bklOwnOrgaReleaseReload(user,false)}]);}}
+        finally{bklOrgaReleaseBusy=false;renderBklOrgaRelease();}
+      }}
+    ]);
+  }catch(e){if(currentAuthUser?.id===user)showModal("Orga-Rolle nicht abgabefähig",e.message,[{label:"OK"}]);}
+  finally{bklOrgaReleaseBusy=false;renderBklOrgaRelease();}
+}
+// Other existing sessions cannot perform privileged DB actions after membership changes.
+// Refresh a foreground stale Orga view, without refreshing Auth inside an Auth callback.
+let bklOrgaRoleCheck=false;
+async function bklRefreshOrgaRole(){
+  const user=currentAuthUser?.id;
+  if(bklOrgaRoleCheck||!bklOwnOrgaIsCurrent(user)||document.hidden||!window.bklSupabase)return;
+  bklOrgaRoleCheck=true;
+  try{
+    const {data,error}=await window.bklSupabase.rpc("is_admin");
+    if(!error&&bklOwnOrgaIsCurrent(user)&&data===false)bklOwnOrgaReleaseReload(user,false);
+  }catch(_){}finally{bklOrgaRoleCheck=false;}
+}
+window.addEventListener("focus",()=>void bklRefreshOrgaRole());
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)void bklRefreshOrgaRole();});
+setInterval(()=>void bklRefreshOrgaRole(),30000);
+
 function renderRoleState(){
+  renderBklOrgaRelease();
   const adminEntry=$("accountAdminEntry"), drawerEntry=$("drawerAdminEntry");
   const allowed=demoLoggedIn && isOrganizerRole();
   if(adminEntry) adminEntry.classList.toggle("hidden",!allowed);
@@ -575,7 +644,8 @@ function mountBklRehearsalClock(host,isOpen,readTime,caption="Test-Stoppuhr"){
 }
 
 async function openBklRehearsalTeams(id){
- const current=()=>isOrganizerRole()&&adminEventList.some(e=>e._dbId===id&&e.type==="test")&&localStorage.getItem(ADMIN_SELECTED_EVENT_KEY)===id;
+ const viewer=currentAuthUser?.id;
+ const current=()=>!!viewer&&currentAuthUser?.id===viewer&&isOrganizerRole()&&adminEventList.some(e=>e._dbId===id&&e.type==="test")&&localStorage.getItem(ADMIN_SELECTED_EVENT_KEY)===id;
  if(!current())return;
  const rpc=async(name,args={})=>{
   if(!current())throw new Error("Bitte den privaten Test-BKL erneut auswählen.");
@@ -652,8 +722,9 @@ async function openBklRehearsalTeams(id){
     const alias=prompt("Alias des Orga-Mitglieds:");if(!alias?.trim())return false;
     await act("invite",{p_team_id:t.id,p_team_name:alias.trim()});
    });
-   button("TESTTEAM EINREICHEN",()=>act("submit",{p_team_id:t.id}));
+   button("TESTTEAM EINREICHEN",()=>bklSubmitWithTeamSize({team:t,event:{_dbId:id},scope:current,read:()=>rpc("bkl_my_team_overview"),perform:()=>act("submit",{p_team_id:t.id}),returnToTest:true}));
   }
+  mountBklCaptainControls(panel,{team:t,event:adminEventList.find(e=>e._dbId===id),scope:current,returnToTest:true});
   mountBklOwnTeamExit(panel,{team:t,event:adminEventList.find(e=>e._dbId===id),returnToTest:true});
   el("h3","Testteams verwalten");
   if(!teams?.length)el("p","Noch keine Testteams.");
@@ -2073,6 +2144,34 @@ function syncEventOverview(){
   applyEventRouteMap();
 }
 let eventFormTarget=null;
+const BKL_EVENT_EDITOR_KEYS=["name","shortName","date","startTime","location","navTarget","distance","regOpen","regClose","teamLimit","minAge","fee","feeMode","paypal","payCash","payPaypal","description"];
+const BKL_EVENT_EDITOR_READONLY=["type","status","historicalEntry","actualStart","actualEnd"];
+function bklEventEditorSnapshot(target){
+ return Object.fromEntries([...BKL_EVENT_EDITOR_KEYS,...BKL_EVENT_EDITOR_READONLY].map(k=>[k,target?.[k]??null]));
+}
+function bklEventEditorCanSave(target=eventFormTarget){
+ if(!demoLoggedIn||!currentAuthUser?.id||!isOrganizerRole()||currentProfile?.account_locked||!target)return false;
+ if(demoRole==="master")return true;
+ return !!target._dbId&&target._dbId===eventData?._dbId&&
+  target._dbId===localStorage.getItem(ADMIN_SELECTED_EVENT_KEY)&&
+  ["draft","published","registration-open","registration-closed"].includes(target.status)&&
+  !target.historicalEntry&&!target.actualStart&&!target.actualEnd;
+}
+async function bklSaveExistingEventForm(target,next,userId,role){
+ const id=target._dbId,generation=eventAccessGeneration;
+ const still=()=>generation===eventAccessGeneration&&currentAuthUser?.id===userId&&demoRole===role&&isOrganizerRole()&&
+  eventFormTarget===target&&eventData?._dbId===id&&localStorage.getItem(ADMIN_SELECTED_EVENT_KEY)===id;
+ if(!still())throw Error("BKL nicht mehr ausgewählt");
+ const fields=Object.fromEntries(BKL_EVENT_EDITOR_KEYS.map(k=>[k,next[k]]));
+ const {data,error}=await window.bklSupabase.rpc("bkl_edit_existing_event",{p_event_id:id,p_expected:bklEventEditorSnapshot(target),p_fields:fields});
+ if(error)throw error;
+ if(!data||data.id!==id||!data.app_data)throw Error("Veranstaltungsdaten nicht bestätigt");
+ if(!still())return false;
+ eventData=dbEventToApp(data);
+ const cache=Array.isArray(window.BKL_EVENT_CACHE)?window.BKL_EVENT_CACHE:[];
+ window.BKL_EVENT_CACHE=cache.some(ev=>ev._dbId===id)?cache.map(ev=>ev._dbId===id?eventData:ev):[...cache,eventData];
+ return true;
+}
 const freshEventForm=()=>({...defaultEventData,_dbId:null,status:"draft",name:"",shortName:"BKL",date:"",startTime:"14:00",historicalEntry:false});
 function fillEventForm(source=eventData){
   const selected=source?._dbId && localStorage.getItem(ADMIN_SELECTED_EVENT_KEY)===source._dbId;
@@ -2096,6 +2195,14 @@ function fillEventForm(source=eventData){
   }
   updatePaymentReference();
   $("eventUnsavedBadge")?.classList.add("hidden");
+  const editable=bklEventEditorCanSave(eventFormTarget);
+  for(const id of [...Object.keys(vals),"evPayCash","evPayPaypal"]){
+   const el=$(id);if(el)el.disabled=!editable;
+  }
+  if($("evType"))$("evType").disabled=!!selected||!editable;
+  if($("evHistorical"))$("evHistorical").disabled=!!selected||!editable;
+  if($("eventSaveBtn"))$("eventSaveBtn").disabled=!editable;
+  if($("eventResetBtn"))$("eventResetBtn").disabled=!editable;
   void window.bklEventChangeMail?.refresh();
 }
 function readEventForm(){
@@ -2205,14 +2312,14 @@ $("manualRegistrationBtn")?.addEventListener("click",()=>{
 document.querySelectorAll("#eventAdminPanel input,#eventAdminPanel select,#eventAdminPanel textarea").forEach(el=>el.addEventListener("input",markEventDirty));
 $("eventResetBtn")?.addEventListener("click",()=>fillEventForm(eventFormTarget?._dbId===eventData?._dbId?eventData:eventFormTarget));
 $("eventSaveBtn")?.addEventListener("click",async()=>{
-  const btn=$("eventSaveBtn"), target=eventFormTarget;
-  if(btn.disabled||demoRole!=="master"||!target)return;
+  const btn=$("eventSaveBtn"),target=eventFormTarget,userId=currentAuthUser?.id,role=demoRole;
+  if(btn.disabled||!bklEventEditorCanSave(target))return;
   if(target._dbId&&(target._dbId!==eventData?._dbId||target._dbId!==localStorage.getItem(ADMIN_SELECTED_EVENT_KEY))){
     showModal("BKL nicht mehr ausgewählt","Nichts wurde gespeichert. Wähle den BKL in der Veranstaltungsübersicht erneut aus.",[{label:"OK"}]);return;
   }
   const next=readEventForm(), error=validateEventForm(next);
   if(error){ showModal("Speichern nicht möglich",error,[{label:"OK"}]); return; }
-  const important=!target._dbId || next.date!==target.date || next.startTime!==target.startTime || next.location!==target.location;
+  const important=!target._dbId || next.date!==target.date || next.startTime!==target.startTime || next.location!==target.location || next.navTarget!==target.navTarget;
   if(target._dbId){
     next._dbId=target._dbId;
     next.setupProgress={...(eventData.setupProgress||{})};
@@ -2228,7 +2335,12 @@ $("eventSaveBtn")?.addEventListener("click",async()=>{
   btn.disabled=true; const old=btn.textContent; btn.textContent="SPEICHERT …";
   try{
     next.setupProgress={...(next.setupProgress||{}),event:true};
-    await saveSharedEventData(next,{preserveSetup:true});
+    if(target._dbId){
+      if(!await bklSaveExistingEventForm(target,next,userId,role))return;
+    }else{
+      if(role!=="master"||demoRole!=="master"||currentAuthUser?.id!==userId)return;
+      await saveSharedEventData(next,{preserveSetup:true});
+    }
     if(eventData?._dbId){
       localStorage.setItem(ADMIN_SELECTED_EVENT_KEY,eventData._dbId);
       loadEventCheckpointConfig();
@@ -2241,8 +2353,18 @@ $("eventSaveBtn")?.addEventListener("click",async()=>{
     }
     showModal("Veranstaltung gespeichert",important ? "Die Veranstaltung wurde zentral in Supabase gespeichert. Browser, Web-App und andere berechtigte Geräte verwenden jetzt denselben Datenstand." : "Die Änderungen wurden zentral gespeichert.",[{label:"OK"}]);
   }catch(e){
-    showModal("Speichern nicht möglich","Supabase hat das Speichern abgelehnt: "+e.message,[{label:"OK"}]);
-  }finally{btn.disabled=false;btn.textContent=eventFormTarget?._dbId?"ÄNDERUNGEN SPEICHERN":old;}
+    if(currentAuthUser?.id!==userId||demoRole!==role||eventFormTarget!==target)return;
+    const actions=[{label:"OK"}];
+    if(target._dbId&&String(e?.message||"").includes("inzwischen geändert")){
+      actions.push({label:"AKTUELLEN BKL LADEN",action:async()=>{
+       modal.close();
+       if(currentAuthUser?.id!==userId||demoRole!==role||eventData?._dbId!==target._dbId||eventFormTarget!==target)return;
+       await loadSharedEventData();
+       if(currentAuthUser?.id===userId&&demoRole===role&&eventData?._dbId===target._dbId){fillEventForm();syncEventOverview();}
+      }});
+    }
+    showModal("Speichern nicht möglich","Supabase hat das Speichern abgelehnt: "+e.message,actions);
+  }finally{btn.disabled=!bklEventEditorCanSave();btn.textContent=eventFormTarget?._dbId?"ÄNDERUNGEN SPEICHERN":old;}
 });
 $("completeEventBtn")?.addEventListener("click",()=>{
   const id=eventFormTarget?._dbId;if(id&&id===eventData?._dbId)window.closeBklRaceWithResults?.(id);
@@ -3236,7 +3358,9 @@ async function refreshRealTeam({noticeOnly=false}={}){
     box.innerHTML=`<h2>${escapeHtml(t.name)}</h2><p>Teamstatus: <strong>${escapeHtml(bklTeamStatusLabels[t.status]||"Unbekannter Status")}</strong></p><p>Deine Mitgliedschaft: ${escapeHtml(bklTeamMemberLabels[t.membership_status]||"Unbekannt")}</p>${bklTeamRosterHtml(t.members)}<p>Team-ID für Einladungen: <code>${escapeHtml(t.id)}</code></p>${t.captain_id===currentAuthUser.id&&t.status==='forming'?'<button class="btn btn-orange full-btn" id="bklSubmitTeam">TEAM ZUR PRÜFUNG EINREICHEN</button><button class="btn btn-outline full-btn" id="bklInviteMember">MITGLIED EINLADEN</button><button class="btn btn-outline full-btn" id="bklApproveRequest">BEITRITTSANFRAGE BESTÄTIGEN</button>':''}<button class="btn btn-outline full-btn" data-page="participant-registration">PERSÖNLICHE ANMELDUNG</button>`;
     $("bklInviteMember")?.addEventListener('click',async()=>{const alias=prompt('Alias des registrierten Nutzers:');if(!alias)return;try{const r=await bklTeamRpc('invite',{p_team_id:t.id,p_team_name:alias});showModal('Einladung',r.message,[{label:'OK'}]);refreshRealTeam();}catch(e){showModal('Einladung fehlgeschlagen',e.message,[{label:'OK'}]);}});
     $("bklApproveRequest")?.addEventListener('click',async()=>{const alias=prompt('Alias des anfragenden Nutzers:');if(!alias)return;try{const r=await bklTeamRpc('approve_request',{p_team_id:t.id,p_team_name:alias});showModal('Beitrittsanfrage',r.message,[{label:'OK'}]);refreshRealTeam();}catch(e){showModal('Bestätigung fehlgeschlagen',e.message,[{label:'OK'}]);}});
-    $("bklSubmitTeam")?.addEventListener("click",async()=>{try{const r=await bklTeamRpc("submit",{p_team_id:t.id});showModal("Team eingereicht",r.message,[{label:"OK"}]);refreshRealTeam();}catch(e){showModal("Einreichen nicht möglich",e.message,[{label:"OK"}]);}});
+    const captainScope=()=>current()&&$("teamPage")?.classList.contains("active-page")&&bklTeamCurrent?.id===t.id;
+    $("bklSubmitTeam")?.addEventListener("click",async()=>{try{await bklSubmitWithTeamSize({team:t,event:ev,scope:captainScope,read:()=>loadBklOwnTeam(ev),perform:async()=>{const r=await bklTeamRpc("submit",{p_team_id:t.id});showModal("Team eingereicht",r.message,[{label:"OK"}]);refreshRealTeam();}});}catch(e){if(captainScope())showModal("Einreichen nicht möglich",e.message,[{label:"OK"}]);}});
+    mountBklCaptainControls(box,{team:t,event:ev,scope:captainScope});
     mountBklOwnTeamExit(box,{team:t,event:ev});
   }
  }catch(e){
@@ -3255,7 +3379,7 @@ function bklOwnTeamExitOption(team,userId,eventStatus){
  }
  if(team.captain_id!==userId)return {action:"leave",label:"Team verlassen"};
  const hasMore=team.members?.some(m=>m.status==="active"&&m.self!==true);
- if(hasMore)return {hint:"Als Kapitän kannst du dein Team nur löschen, solange es keine weiteren aktiven Mitglieder hat. Bei einem Wechsel hilft die Orga."};
+ if(hasMore)return {hint:"Als Kapitän kannst du das Amt vor Einreichung an ein anderes aktives Mitglied übertragen. Danach kannst du das Team verlassen."};
  return {action:"delete_draft",label:"Eigenes Team löschen"};
 }
 function mountBklOwnTeamExit(host,{team,event,returnToTest=false}){
@@ -3552,6 +3676,7 @@ function openPersonalProfile(){
   $("profileNewPassword").value="";
   $("profileStatus").textContent="";
   showPage("profile-data");
+  window.bklOwnDeletion?.refresh();
 }
 $("personalProfileForm")?.addEventListener("submit",async e=>{
   e.preventDefault();
@@ -4179,3 +4304,76 @@ window.bklReplacement={mountAdmin,refreshAccount};
 })();
 
 
+
+/** Captain controls only appear on the exact server-authorized own-team view.
+ * The server rechecks actor, revision, event, team, membership and phase. */
+function mountBklCaptainControls(host,{team,event,scope,returnToTest=false}){
+ const actor=currentAuthUser?.id;
+ if(!host||!actor||!event?._dbId||team?.captain_id!==actor||team.status!=="forming"||team.membership_status!=="active"||!team.captain_control_revision)return;
+ const targets=(team.members||[]).filter(m=>m.control_id&&m.control_revision&&["active","requested"].includes(m.status));
+ if(!targets.length)return;
+ const section=document.createElement("section");section.className="bkl-own-team-exit";
+ const title=document.createElement("h3");title.textContent="Teamverwaltung";section.append(title);
+ for(const member of targets){
+  const button=document.createElement("button"),transfer=member.status==="active";
+  button.type="button";button.className="btn btn-outline full-btn";
+  button.textContent=(member.alias||"Mitglied")+": "+(transfer?"Kapitänsamt übertragen":"Beitrittsanfrage ablehnen");
+  button.onclick=()=>{
+   if(!section.isConnected||!scope()||currentAuthUser?.id!==actor)return;
+   const alias=member.alias||"Mitglied";
+   const reopen=()=>{modal.close();if(returnToTest)void openBklRehearsalTeams(event._dbId);};
+   showModal(transfer?"Kapitänsamt übertragen?":"Beitrittsanfrage ablehnen?",
+    transfer?"„"+alias+"“ übernimmt das Kapitänsamt. Du bleibst Mitglied und kannst das Team danach vor der Einreichung verlassen.":"Die Anfrage von „"+alias+"“ wird abgelehnt. Die Person kann danach einem anderen Team beitreten oder erneut eine Anfrage stellen.",
+    [{label:transfer?"AMT ÜBERTRAGEN":"ANFRAGE ABLEHNEN",action:async()=>{
+     const actions=$("modalActions"),submit=actions.querySelector("button");
+     if(!submit||submit.disabled||!modal.open||!scope()||currentAuthUser?.id!==actor)return;
+     submit.disabled=true;submit.textContent="WIRD GESPEICHERT …";
+     const live=()=>modal.open&&actions.contains(submit)&&scope()&&currentAuthUser?.id===actor;
+     try{
+      const {data,error}=await window.bklSupabase.rpc("bkl_team_captain_control",{
+       p_event_id:event._dbId,p_team_id:team.id,p_action:transfer?"transfer_captain":"reject_request",
+       p_member_id:member.control_id,p_member_revision:member.control_revision,p_team_revision:team.captain_control_revision});
+      if(error||data?.ok!==true)throw error||Error("Aktion nicht bestätigt.");
+      if(!live())return;
+      if(returnToTest){reopen();void refreshRehearsalTeamNotices();}
+      else{showModal(transfer?"Kapitänsamt übertragen":"Anfrage abgelehnt",data.message||"Änderung gespeichert.",[{label:"OK"}]);await refreshRealTeam();}
+     }catch(e){if(live())showModal("Änderung nicht bestätigt",e?.message||"Bitte lade die Teamübersicht erneut.",[{label:"NEU LADEN",action:()=>{reopen();if(!returnToTest)void refreshRealTeam();}}]);}
+    }},{label:"ABBRECHEN",action:reopen}]);
+  };
+  section.append(button);
+ }
+ host.append(section);
+}
+/** Obtain a fresh own-team roster before submission. The server still enforces
+ * the existing two-to-four active-member requirement and full confirmations. */
+async function bklSubmitWithTeamSize({team,event,scope,read,perform,returnToTest=false}){
+ const actor=currentAuthUser?.id;
+ if(!actor||!scope())return false;
+ const snapshot=await read();
+ if(!scope()||currentAuthUser?.id!==actor)return false;
+ const own=snapshot?.team;
+ if(!own||own.id!==team.id||own.captain_id!==actor||own.status!=="forming"||own.membership_status!=="active"||!Array.isArray(own.members)||!own.members.some(m=>m.self&&m.status==="active"))
+  throw Error("Aktuelle Teamübersicht nicht verfügbar oder geändert. Bitte neu laden.");
+ const activeCount=own.members.filter(m=>m.status==="active").length;
+ if(activeCount!==2&&activeCount!==3){await perform();return true;}
+ const back=()=>{modal.close();if(returnToTest)void openBklRehearsalTeams(event._dbId);};
+ showModal("Hinweis zur Teamgröße","Ihr seid "+activeCount+" aktive Teilnehmer. Beim Bierkistenlauf verteilt sich die Belastung durch die Kiste und die Strecke auf weniger Personen. Bitte schätzt die Belastung realistisch ein. Ihr könnt euer Team trotzdem zur Prüfung einreichen.",[
+  {label:"HINWEIS VERSTANDEN · EINREICHEN",action:async()=>{
+   const actions=$("modalActions"),submit=actions.querySelector("button");
+   if(!submit||submit.disabled||!modal.open||!scope()||currentAuthUser?.id!==actor)return;
+   submit.disabled=true;submit.textContent="WIRD EINGEREICHT …";
+   const live=()=>modal.open&&actions.contains(submit)&&scope()&&currentAuthUser?.id===actor;
+   try{
+    // Do not accept a stale confirmation if roster size/team has changed.
+    const latest=(await read())?.team;
+    if(!live())return;
+    if(!latest||latest.id!==team.id||latest.captain_id!==actor||latest.status!=="forming"||latest.membership_status!=="active"||!Array.isArray(latest.members)||latest.members.filter(m=>m.status==="active").length!==activeCount)
+     throw Error("Teamgröße oder Status hat sich geändert. Bitte lade das Team erneut und bestätige den aktuellen Stand.");
+    await perform();
+    if(returnToTest&&live())back();
+   }catch(e){if(live())showModal("Einreichen nicht möglich",e?.message||"Bitte prüfe dein Team.",[{label:"ZURÜCK",action:back}]);}
+  }},
+  {label:"ABBRECHEN",action:back}
+ ]);
+ return false;
+}
