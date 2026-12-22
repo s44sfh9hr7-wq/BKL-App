@@ -191,8 +191,8 @@
       <span class="eyebrow">START & ZIEL</span>
       <h2 id="detailLocationHeading">––</h2>
       <div id="startMapPreview" class="start-map-preview">
-        <iframe id="startMapFrame" title="Kartenvorschau Start und Ziel" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
-        <div id="startMapEmpty" class="start-map-empty"><span>📍</span><strong>NOCH KEIN STARTPUNKT HINTERLEGT</strong></div>
+        <iframe id="startMapFrame" title="Kartenvorschau Start und Ziel" loading="lazy" referrerpolicy="no-referrer"></iframe>
+        <div id="startMapEmpty" class="start-map-empty"><span>📍</span><strong id="startMapEmptyNotice">NOCH KEIN STARTPUNKT HINTERLEGT</strong><button id="startMapConsentBtn" type="button" class="btn btn-orange hidden">KARTE ÖFFNEN</button></div>
       </div>
       <button id="startNavigationBtn" class="detail-link">NAVIGATION STARTEN →</button>
     </section>
@@ -789,7 +789,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./assets/bkl-qr-core.js"></script>
 <script src="./supabase-config.js"></script>
-<script src="app.js?v=1.0"></script>
+<script src="app.js?v=1.0-external-consent-1"></script>
 <script src="registration-status.js?v=1.0"></script>
 <script src="race-v0987.js?v=1.0"></script>
 <script src="sponsors-v0989.js?v=1.0"></script>

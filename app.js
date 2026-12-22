@@ -111,8 +111,10 @@ $("closeMenuBtn").addEventListener("click",closeMenu);
 scrim.addEventListener("click",closeMenu);
 
 const modal = $("modal");
+let bklApprovedMapKey="";
 
 function showPage(page){
+  if(page!=="current-event"&&bklApprovedMapKey){bklApprovedMapKey="";bklRenderStartMap(publicEvent());}
   if(page!=="participant-registration")window.bklRegularConsent?.invalidate();
   if(page!=="admin"){window.bklAuditAdmin?.hide();window.bklOrgaTeams?.hide();}
   document.querySelectorAll(".page").forEach(el=>el.classList.remove("active-page"));
@@ -136,6 +138,7 @@ function showPage(page){
   if(page === "scanner") target = $("scannerPage");
   if(page === "gallery-moderation") target = $("galleryModerationPage");
   target.classList.add("active-page");
+  if(page==="current-event")bklRenderStartMap(publicEvent());
   window.scrollTo({top:0, behavior:"smooth"});
   document.querySelectorAll(".bottom-nav button").forEach(b=>b.classList.remove("active"));
   if(page === "home"){ const b=document.querySelector('.bottom-nav [data-page="home"]'); if(b)b.classList.add("active"); }
@@ -2678,8 +2681,16 @@ async function loadGalleryEvents(){
  if(error||generation!==eventAccessGeneration||viewer!==(currentAuthUser?.id||null)||organizer!==(!!currentAuthUser&&isOrganizerRole()))return []; galleryEvents=(data||[]).map(dbEventToApp).filter(Boolean).sort((a,b)=>String(b.date||"").localeCompare(String(a.date||""))); return galleryEvents;
 }
 function galleryEventName(e){return e?.name||e?.shortName||"BKL";}
-function youtubeVideoId(url){try{const u=new URL(String(url||""));if(u.hostname==="youtu.be")return u.pathname.split("/").filter(Boolean)[0]||"";if(u.hostname.includes("youtube.com")){if(u.pathname==="/watch")return u.searchParams.get("v")||"";const m=u.pathname.match(/^\/(?:shorts|embed)\/([^/?#]+)/);return m?m[1]:"";}}catch(_){}return "";}
-function youtubeThumb(url){const id=youtubeVideoId(url);return id?`https://i.ytimg.com/vi/${id}/hqdefault.jpg`:"";}
+function youtubeVideoId(url){try{const u=new URL(String(url||""));if(u.protocol!=="https:"&&u.protocol!=="http:")return "";if(u.hostname==="youtu.be")return u.pathname.split("/").filter(Boolean)[0]||"";if(u.hostname==="youtube.com"||u.hostname.endsWith(".youtube.com")||u.hostname==="youtube-nocookie.com"||u.hostname.endsWith(".youtube-nocookie.com")){if(u.pathname==="/watch")return u.searchParams.get("v")||"";const m=u.pathname.match(/^\/(?:shorts|embed|live)\/([^/?#]+)/);return m?m[1]:"";}}catch(_){}return "";}
+function youtubeThumb(url){return youtubeVideoId(url)==="kvUARHZ64sc"?"./assets/youtube-kvUARHZ64sc.jpg":"";}
+function bklConfirmExternal(title,description,action){
+ showModal(title,description,[{label:"Ja",action:()=>{modal.close();action();}},{label:"Nein"}]);
+}
+function bklOpenExternalVideo(raw){
+ let url;try{url=new URL(raw);if(!["http:","https:"].includes(url.protocol))return;}catch(_){return;}
+ const youtube=!!youtubeVideoId(url.href)||url.hostname==="youtube.com"||url.hostname.endsWith(".youtube.com")||url.hostname==="youtu.be"||url.hostname==="youtube-nocookie.com"||url.hostname.endsWith(".youtube-nocookie.com");
+ bklConfirmExternal(youtube?"YouTube öffnen?":"Video öffnen?",youtube?"Beim Öffnen werden Daten (z. B. deine IP-Adresse) an Google/YouTube übertragen.":"Beim Öffnen werden Daten (z. B. deine IP-Adresse) an "+url.hostname+" übertragen.",()=>window.open(url.href,"_blank","noopener,noreferrer"));
+}
 async function saveGalleryVideo(eventId,url,title){
  if(!eventId)throw new Error("Bitte einen BKL auswählen.");
  const clean=String(url||"").trim(); if(!/^https?:\/\//i.test(clean))throw new Error("Bitte einen vollständigen Video-Link eingeben.");
@@ -2701,7 +2712,7 @@ async function renderGallery(){
  ? `<button class="photo-tile featured-photo gallery-video-tile" data-gallery-video-open="${esc(m.external_url||'')}"><img src="${esc(youtubeThumb(m.external_url)||'./assets/bkl-logo.png')}" alt="Videovorschau"><span class="gallery-play">▶</span><small>${esc(m.title||m.file_name||'Video')}</small></button>`
  : `<button class="photo-tile featured-photo" data-gallery-open="${esc(m.public_url)}"><img src="${esc(m.public_url)}" alt="Galeriefoto"></button>`).join(''):'<div class="placeholder-photo photo-tile"><span>–</span><small>Noch keine freigegebenen Fotos</small></div>'}</div></section>`}).join('');
  host.querySelectorAll('[data-gallery-open]').forEach(b=>b.onclick=()=>openGalleryPhoto(b.dataset.galleryOpen));
- host.querySelectorAll('[data-gallery-video-open]').forEach(b=>b.onclick=()=>window.open(b.dataset.galleryVideoOpen,'_blank','noopener'));
+ host.querySelectorAll('[data-gallery-video-open]').forEach(b=>b.onclick=()=>bklOpenExternalVideo(b.dataset.galleryVideoOpen));
  }catch(e){
   console.warn("Galerie konnte nicht geladen werden:",e);
   host.innerHTML=`<div class="empty-state"><h3>GALERIE NICHT VERFÜGBAR</h3><p>${esc(e?.message||String(e))}</p><button class="btn btn-outline" id="galleryRetryBtn">ERNEUT VERSUCHEN</button></div>`;
@@ -2926,11 +2937,7 @@ function renderPublicEventUI(){
     if($("detailSponsorsHeading")) $("detailSponsorsHeading").textContent="SPONSOREN "+(ev.shortName||ev.name||"BKL").toUpperCase();
     if($("detailLocationHeading")) $("detailLocationHeading").textContent=(ev.location||"––").toUpperCase();
     if($("detailDistanceHeading")) $("detailDistanceHeading").textContent=ev.distance ? `CA. ${ev.distance} KM` : "––";
-    const mapTarget=(ev.navTarget||ev.location||"").trim();
-    if($("startMapFrame")){
-      $("startMapFrame").src=mapTarget ? "https://www.google.com/maps?q="+encodeURIComponent(mapTarget)+"&output=embed" : "about:blank";
-      $("startMapEmpty")?.classList.toggle("hidden",!!mapTarget);
-    }
+    bklRenderStartMap(ev);
     const liveAllowed=ev.status==="running" && demoLoggedIn;
     $("openLiveMapFromEvent")?.classList.toggle("hidden",!liveAllowed);
     if($("routeAccessHint")) $("routeAccessHint").textContent=liveAllowed
@@ -2938,6 +2945,7 @@ function renderPublicEventUI(){
       : "Öffentliche Streckenübersicht. Live-Daten und Checkpoints sind nur für angemeldete Nutzer während des laufenden BKL sichtbar.";
 
   }else{
+    bklRenderStartMap(null);
     if($("detailEventDescription")) $("detailEventDescription").textContent="";
     if($("detailSponsorsHeading")) $("detailSponsorsHeading").textContent="SPONSOREN";
     if($("detailEventStatus")) $("detailEventStatus").textContent="KEINE VERANSTALTUNG";
@@ -3147,12 +3155,36 @@ if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
 document.addEventListener("click",e=>{const c=e.target.closest("[data-admin-module],[data-module],.admin-module-card,.admin-card");if(c&&c.closest("#adminDashboard,.admin-dashboard,.admin-grid,[data-admin-dashboard]"))setTimeout(jumpToOpenAdminModule,0);});
 
 // V0.8.8.2 – öffentlicher BKL: Navigation & Streckenansicht
+function bklMapTarget(ev){return String(ev?.navTarget||ev?.location||"").trim();}
+function bklMapKey(ev){const target=bklMapTarget(ev);return target?JSON.stringify([ev?._dbId||null,target]):"";}
+function bklRenderStartMap(ev){
+ const frame=$("startMapFrame"),empty=$("startMapEmpty"),button=$("startMapConsentBtn"),notice=$("startMapEmptyNotice");
+ if(!frame||!empty||!button||!notice)return;
+ const key=bklMapKey(ev);
+ if(bklApprovedMapKey!==key)bklApprovedMapKey="";
+ const loaded=!!key&&bklApprovedMapKey===key;
+ const src=loaded?"https://www.google.com/maps?q="+encodeURIComponent(bklMapTarget(ev))+"&output=embed":"about:blank";
+ if(frame.getAttribute("src")!==src)frame.setAttribute("src",src);
+ empty.classList.toggle("hidden",loaded);
+ button.classList.toggle("hidden",!key);
+ notice.classList.toggle("hidden",!!key);
+}
+$("startMapConsentBtn")?.addEventListener("click",()=>{
+ const key=bklMapKey(publicEvent());if(!key)return;
+ bklConfirmExternal("Maps öffnen?","Beim Öffnen werden Daten (z. B. deine IP-Adresse) an Google Maps übertragen.",()=>{
+  const ev=publicEvent();
+  if(bklMapKey(ev)!==key||!$("eventDetailPage")?.classList.contains("active-page"))return;
+  bklApprovedMapKey=key;bklRenderStartMap(ev);
+ });
+});
 function openStartNavigation(){
   const ev=publicEvent()||eventData;
-  const target=(ev?.navTarget||ev?.location||"").trim();
+  const target=bklMapTarget(ev),key=bklMapKey(ev);
   if(!target){showModal("Kein Navigationsziel","Für diese Veranstaltung ist noch kein Start-/Zielpunkt hinterlegt.",[{label:"OK"}]);return;}
   const url="https://www.google.com/maps/dir/?api=1&destination="+encodeURIComponent(target);
-  window.open(url,"_blank","noopener");
+  bklConfirmExternal("Maps öffnen?","Beim Öffnen werden Daten (z. B. deine IP-Adresse) an Google Maps übertragen.",()=>{
+   if(bklMapKey(publicEvent()||eventData)===key)window.open(url,"_blank","noopener,noreferrer");
+  });
 }
 $("startNavigationBtn")?.addEventListener("click",openStartNavigation);
 $("startNavigation")?.addEventListener("click",openStartNavigation);
