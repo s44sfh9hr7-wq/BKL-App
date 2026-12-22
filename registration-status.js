@@ -34,16 +34,17 @@ function interpret(data){
   default:return state("Status nicht verfügbar","Für diese Veranstaltung kann gerade kein persönlicher Teilnahmestatus angezeigt werden.");
  }
  const next=data.registration_open?"participation":null;
+ const confirmedCopy=data.accepted_previous_rules===true?"Dein Team bleibt bestätigt. Informative Regeländerungen benötigen keine erneute Zustimmung; dein bisheriger Nachweis bleibt erhalten.":"Deine persönlichen Bestätigungen sind vollständig und die Teilnahme deines Teams ist bestätigt.";
  if(data.membership==="removed")return state("Nicht mehr im Team","Deine bisherige Teamzuordnung wurde beendet.","alert",next);
  if(data.team_status==="withdrawn")return state("Zurückgezogen","Dieses Team nimmt mit dieser Anmeldung nicht teil.","alert",next);
  if(data.membership==="invited")return state("Teameinladung offen","Nimm die Einladung unter „Konto“ an, wenn du dem Team beitreten möchtest.","pending","account");
  if(data.membership==="requested")return state("Beitrittsanfrage offen","Der Teamkapitän hat deine Anfrage noch nicht bestätigt.","pending");
  if(data.membership!=="active")return state("Noch keinem Team zugeordnet","Für deine Teilnahme brauchst du ein Team."+(!data.registration_open?" Die Anmeldung ist derzeit nicht geöffnet.":""),"pending",next);
- if(data.documents_state==="outdated"&&['forming','submitted','payment_open'].includes(data.team_status)){
+ if(data.documents_state==="outdated"&&['forming','submitted','payment_open','participation_confirmed'].includes(data.team_status)){
   return state("Unterlagen erneut bestätigen","Mindestens eine Fassung hat sich geändert. Prüfe bitte die aktuellen Teilnahmeunterlagen.","pending",
    data.renewal_allowed===true?"renew-participant-registration":data.registration_open?"participant-registration":null);
  }
- if(data.documents_state==="documents_unavailable"&&['forming','submitted','payment_open'].includes(data.team_status))
+ if(data.documents_state==="documents_unavailable"&&['forming','submitted','payment_open','participation_confirmed'].includes(data.team_status))
   return state("Teilnahmeunterlagen noch nicht vollständig","Deine Bestätigungen können geprüft werden, sobald alle Unterlagen hinterlegt sind.","pending");
  if(data.team_status==="review_required")return state("Erneute Prüfung erforderlich","Die Orga muss eure Anmeldung erneut prüfen.","pending","team");
  if(!data.consents_complete)return state("Bestätigungen fehlen","Deine persönlichen Pflichtbestätigungen sind noch nicht vollständig.","pending",data.registration_open?"participant-registration":null);
@@ -52,7 +53,7 @@ function interpret(data){
   case "submitted":return state("In Prüfung","Eure Teamanmeldung ist eingereicht. Die Teilnahme ist noch nicht bestätigt.","pending","team");
   case "payment_open":return state("Startgeld offen","Die Teilnahme ist noch nicht bestätigt.","pending","team");
   case "payment_confirmed":return state("Startgeld eingegangen","Die Zahlung ist verbucht. Die Teilnahme ist noch nicht als bestätigt gespeichert.","pending","team");
-  case "participation_confirmed":return state("Anmeldung bestätigt","Deine persönlichen Bestätigungen sind vollständig und die Teilnahme deines Teams ist bestätigt.","ok","team");
+  case "participation_confirmed":return state("Anmeldung bestätigt",confirmedCopy,"ok","team");
   default:return state("Status nicht verfügbar","Der Teilnahmestatus ist momentan nicht eindeutig.");
  }
 }

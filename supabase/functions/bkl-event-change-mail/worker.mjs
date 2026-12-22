@@ -45,7 +45,7 @@ export function createWorker({env,fetchRpc,createTransport}) {
         const valid=await rpc("bkl_redeem_event_change_scheduled_request",{p_event:eventId,p_token:scheduled});
         if(valid!==true)return response({error:"invalid_scheduled_request"},401);
       }
-      rows=await rpc("bkl_claim_event_change_mail",{p_event_id:eventId,p_test_recipient:testRecipient||null});
+      rows=await rpc("bkl_claim_event_change_mail_v2",{p_event_id:eventId,p_test_recipient:testRecipient||null});
       const uuid=v=>typeof v==="string"&&/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v);
       if(!Array.isArray(rows)||rows.length>5 || rows.some(row=>!row||row.event_id!==eventId||
          !uuid(row.id)||!uuid(row.claim))) throw Error("unexpected_queue_response");
@@ -62,7 +62,7 @@ export function createWorker({env,fetchRpc,createTransport}) {
           else if(testRecipient&&row.recipient!==testRecipient)error="hold_recipient_not_authorized";
           else {
             const messageId="<bkl-event-change-"+row.id+"@gmx.de>";
-            const rendered=renderAppMail({event_name:row.event_name,changes:row.changes,kind:"event_changed"});
+            const rendered=renderAppMail({event_name:row.event_name,changes:row.changes,kind:"event_changed",reaccept_rules:row.reaccept_rules===true,active_participant:row.active_participant===true});
             if(testRecipient)rendered.subject="[TEST] "+rendered.subject;
             const info=await transport.sendMail({from:{name:"Bierkistenlauf Polch",address:GMX_FROM},
               replyTo:GMX_FROM,to:row.recipient,messageId,...rendered});

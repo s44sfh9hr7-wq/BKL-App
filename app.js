@@ -1406,8 +1406,20 @@ const defaultRulesData={
  actions:[]
 };
 let rulesData;
-function loadRulesData(){try{rulesData=JSON.parse(localStorage.getItem(RULES_KEY))||JSON.parse(JSON.stringify(defaultRulesData));}catch(e){rulesData=JSON.parse(JSON.stringify(defaultRulesData));}}
-function saveRulesData(){localStorage.setItem(RULES_KEY,JSON.stringify(rulesData));}
+function bklSafeRulesData(raw){
+ const fallback=JSON.parse(JSON.stringify(defaultRulesData)),v=raw&&typeof raw==="object"?raw:{};
+ return {
+   version:typeof v.version==="number"||typeof v.version==="string"?v.version:fallback.version,
+   changed:typeof v.changed==="string"?v.changed:fallback.changed,
+   rules:Array.isArray(v.rules)?v.rules.filter(x=>typeof x==="string"):fallback.rules,
+   penalties:Array.isArray(v.penalties)?v.penalties.filter(x=>x&&typeof x.name==="string").map(x=>({
+    id:typeof x.id==="string"?x.id:"",name:x.name,minutes:Number.isFinite(Number(x.minutes))?Number(x.minutes):0
+   })):fallback.penalties,
+   changeMode:["inform","renew"].includes(v.changeMode)?v.changeMode:null,actions:[]
+ };
+}
+function loadRulesData(){try{rulesData=bklSafeRulesData(JSON.parse(localStorage.getItem(RULES_KEY)));}catch(e){rulesData=bklSafeRulesData(null);}}
+function saveRulesData(){localStorage.setItem(RULES_KEY,JSON.stringify(bklSafeRulesData(rulesData)));}
 function rulesMaster(){return demoRole==="master";}
 let rulesEditor=null, rulesOpenSeq=0, rulesSaving=false;
 function rulesCanEdit(){
@@ -1424,8 +1436,10 @@ async function openRulesAdmin(section="rules"){
   const ev=dbEventToApp(data);
   if(!ev||ev._dbId!==id)throw new Error("Veranstaltung nicht gefunden.");
   const central=ev.rulesDocument;
-  rulesData={...JSON.parse(JSON.stringify(defaultRulesData)),...(Array.isArray(central?.rules)?central:{})};
-  rulesEditor={id,section,status:ev.status,explicit:localStorage.getItem(ADMIN_SELECTED_EVENT_KEY)===id};
+  rulesData=bklSafeRulesData(central);
+  rulesEditor={id,section,status:ev.status,explicit:localStorage.getItem(ADMIN_SELECTED_EVENT_KEY)===id,
+    expectedRule:Array.isArray(central?.rules)?{version:central.version,entries:[...central.rules]}:null};
+  document.querySelectorAll('input[name="ruleChangeMode"]').forEach(r=>{r.checked=false;});
   const heading={rules:"REGELWERK",penalties:"STRAFENKATALOG",individual:"INDIVIDUELLE STRAFEN"}[section];
   $("rulesPanelTitle").textContent=heading;
   $("rulesFields").classList.toggle("hidden",section!=="rules");
@@ -1449,6 +1463,10 @@ function renderRulesAdmin(){
  $("rulesEditorList").innerHTML=rulesData.rules.map((r,i)=>`<div class="rule-edit-row"><span>${i+1}</span><textarea data-rule-index="${i}" rows="2" ${master?"":"disabled"}>${escapeHtml(r)}</textarea>${master?`<button data-remove-rule="${i}" class="mini-action">ENTFERNEN</button>`:""}</div>`).join("");
  $("penaltyCatalogList").innerHTML=rulesData.penalties.map((p,i)=>`<div class="penalty-edit-row"><input data-penalty-name="${i}" value="${escapeHtml(p.name)}" ${master?"":"disabled"}><label><input data-penalty-min="${i}" type="number" min="0" step=".5" value="${escapeHtml(p.minutes)}" ${master?"":"disabled"}> Min.</label>${master?`<button data-remove-penalty="${i}" class="mini-action">ENTFERNEN</button>`:""}</div>`).join("");
  $("addRuleBtn").disabled=!master;$("saveRulesBtn").disabled=!master||rulesSaving;$("addPenaltyBtn").disabled=!master;$("savePenaltiesBtn").disabled=!master||rulesSaving;
+ document.querySelectorAll('input[name="ruleChangeMode"]').forEach(r=>{
+   r.disabled=!master||rulesSaving||(r.value==="reaccept"&&["completed","archived"].includes(rulesEditor?.status));
+   if(r.disabled&&r.checked)r.checked=false;
+ });
  document.querySelectorAll("[data-remove-rule]").forEach(b=>b.onclick=()=>{if(!rulesCanEdit()||rulesSaving)return;captureRulesEditorDraft();rulesData.rules.splice(Number(b.dataset.removeRule),1);renderRulesAdmin();});
  document.querySelectorAll("[data-remove-penalty]").forEach(b=>b.onclick=()=>{if(!rulesCanEdit()||rulesSaving)return;captureRulesEditorDraft();rulesData.penalties.splice(Number(b.dataset.removePenalty),1);renderRulesAdmin();});
  $("saveRulesBtn").textContent=setupStepDone("rules")?"REGELWERK ALS NEUE VERSION SPEICHERN":"REGELWERK SPEICHERN & ABSCHLIESSEN";
@@ -1460,18 +1478,24 @@ $("saveRulesBtn")?.addEventListener("click",async()=>{
  if(!rulesCanEdit()||rulesSaving||rulesEditor.section!=="rules")return;
  const editor=rulesEditor;
  captureRulesEditorDraft();
- const next={...rulesData,rules:rulesData.rules.map(x=>String(x).trim()).filter(Boolean),version:Number((Number(rulesData.version||1)+.1).toFixed(1)),changed:new Date().toLocaleString("de-DE")};
+ const next={...rulesData,rules:rulesData.rules.map(x=>String(x).trim()).filter(Boolean)};
+ const modeInput=document.querySelector('input[name="ruleChangeMode"]:checked:not(:disabled)');
+ if(!modeInput){showModal("Änderungsart wählen","Bitte ausdrücklich festlegen, ob die neue Fassung nur informiert oder erneute Zustimmung erfordert.",[{label:"OK"}]);return; }
+ const mode=modeInput.value==="reaccept"?"renew":"inform";
  if(!next.rules.length){showModal("Regelwerk leer","Bitte mindestens eine Regel eintragen.",[{label:"OK"}]);return;}
  const btn=$("saveRulesBtn");rulesSaving=true;btn.disabled=true;$("savePenaltiesBtn").disabled=true;btn.textContent="SPEICHERT …";
  try{
   if(!window.bklSupabase)throw new Error("Supabase ist nicht verbunden.");
-  const {error}=await window.bklSupabase.rpc("bkl_rules_save",{p_event_id:editor.id,p_rules:next});
+  const {data:published,error}=await window.bklSupabase.rpc("bkl_rules_publish",{p_event:editor.id,p_expected:editor.expectedRule,p_entries:next.rules,p_mode:mode});
   if(error)throw error;
   if(rulesEditor!==editor||eventData?._dbId!==editor.id)return;
-  rulesData=next;localStorage.setItem(RULES_KEY,JSON.stringify(rulesData));
+  if(!published||!Array.isArray(published.rules))throw new Error("Keine bestätigte neue Regelversion zurückgegeben.");
+  rulesData=bklSafeRulesData(published);editor.expectedRule={version:published.version,entries:[...published.rules]};
+  document.querySelectorAll('input[name="ruleChangeMode"]').forEach(r=>{r.checked=false;});
+  saveRulesData();
   if(!setupStepDone("rules")){await completeBklSetupStep("rules");return;}
   renderRulesAdmin();
-  showModal("Regelwerk gespeichert",eventData?.type==="test"?"Das Testregelwerk ist für Orga und Master abrufbar.":`Regelwerk V${next.version.toFixed(1)} wurde für diesen BKL in Supabase gespeichert und ist öffentlich abrufbar.`,[{label:"OK"}]);
+  showModal("Regelwerk gespeichert",eventData?.type==="test"?"Das Testregelwerk ist für Orga und Master abrufbar.":`Regelwerk V${Number(published.version).toFixed(1)} gespeichert. ${published.changeMode==="renew"?"Betroffene Teilnehmer müssen die neuen Regeln bestätigen.":"Vorhandene Zustimmungsnachweise bleiben unverändert gültig."}`,[{label:"OK"}]);
  }catch(e){if(rulesEditor===editor&&eventData?._dbId===editor.id)showModal("Speichern fehlgeschlagen",e.message,[{label:"OK"}]);}
  finally{
   rulesSaving=false;
@@ -1557,7 +1581,7 @@ async function fetchRulesFromSupabase(eventId, forAdmin=false){
  const {data,error}=await window.bklSupabase.rpc("bkl_rules_get",{p_event_id:eventId});
  if(error){if(forAdmin)showModal("Regelwerk nicht geladen","Supabase: "+error.message,[{label:"OK"}]);throw error;}
  if(data && typeof data==="object" && Array.isArray(data.rules)){
-  if(forAdmin){rulesData={...JSON.parse(JSON.stringify(defaultRulesData)),...data};renderRulesAdmin();}
+  if(forAdmin){rulesData=bklSafeRulesData(data);renderRulesAdmin();}
   return data;
  }
  // Noch kein Regelwerk für diesen BKL zentral hinterlegt: kein lokales Regelwerk als veröffentlicht ausgeben.
@@ -3623,7 +3647,9 @@ function livePosition(row,ev){
   let point=null;
   if(["target","finish","ziel"].includes(row.last_kind))point=cfg?.target;
   else if(row.last_kind==="checkpoint")point=(cfg?.checkpoints||[]).find(c=>String(c.routeId)===String(row.last_ref_id));
-  // Do not use a bonus station as a position.
+  // A bonus marker is only the server-generated midpoint of the public route
+  // segment, never the actual hidden bonus station coordinates.
+  else if(row.last_kind==="bonus")point={x:row.map_x,y:row.map_y};
   if(!point && ["checkpoint","target","finish","ziel"].includes(row.last_kind)){
     point={x:row.map_x,y:row.map_y};
   }
