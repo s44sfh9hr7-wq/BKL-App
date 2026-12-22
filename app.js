@@ -2585,6 +2585,8 @@ function ageOnDate(birth, target){
 }
 const registerRealBtn=$("registerRealBtn"), resendSignupBtn=$("resendSignupBtn");
 const resendSignupIdle="BESTÄTIGUNGSMAIL ERNEUT ANFORDERN";
+// An explicit, allowlisted address prevents cross-origin referrers from truncating the BKL-App path.
+const signupConfirmationRedirect="https://s44sfh9hr7-wq.github.io/BKL-App/";
 let signupRequestActive=false,signupRetryAfter=0,signupRefreshTimer;
 function signupFeedback(kind,message){
   const box=$("ageResult");
@@ -2616,7 +2618,7 @@ registerRealBtn?.addEventListener("click",async()=>{
   if(!window.bklSupabase){signupFeedback("blocked",signupTryLater);return;}
   signupRequestActive=true;updateSignupActions();
   try{
-    const {data,error}=await window.bklSupabase.auth.signUp({email,password,options:{data:{first_name:first,last_name:last,alias,date_of_birth:birth}}});
+    const {data,error}=await window.bklSupabase.auth.signUp({email,password,options:{emailRedirectTo:signupConfirmationRedirect,data:{first_name:first,last_name:last,alias,date_of_birth:birth}}});
     delaySignupRetry();
     if(error){
       if(["user_already_exists","email_exists","email_address_not_authorized"].includes(error.code))signupFeedback("allowed",signupCheckMail);
@@ -2638,7 +2640,7 @@ resendSignupBtn?.addEventListener("click",async()=>{
   if(!email||!input.validity.valid){signupFeedback("blocked","Bitte eine gültige E-Mail-Adresse eingeben.");return;}
   if(!window.bklSupabase){signupFeedback("blocked","Gerade keine Verbindung. Bitte versuche es später erneut.");return;}
   signupRequestActive=true;updateSignupActions();
-  try{await window.bklSupabase.auth.resend({type:"signup",email});}
+  try{await window.bklSupabase.auth.resend({type:"signup",email,options:{emailRedirectTo:signupConfirmationRedirect}});}
   catch{/* Die Rückmeldung bleibt unabhängig vom Kontostatus neutral. */}
   finally{delaySignupRetry();signupRequestActive=false;signupFeedback("allowed",signupCheckMail);updateSignupActions();}
 });
