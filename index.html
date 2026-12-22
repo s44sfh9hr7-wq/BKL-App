@@ -18,6 +18,11 @@
 #bklAccountAvatar{cursor:pointer}
 #bklProfilePhotoPanel .full-btn{margin-top:0}
 #bklProfilePhotoPanel .payment-meta{font-size:13px;color:#b9b9b9;line-height:1.45}
+.bkl-team-photo-panel [hidden]{display:none!important}
+.bkl-team-photo-panel .full-btn{margin-top:0}
+.bkl-team-photo-panel .payment-meta{font-size:13px!important;color:#b9b9b9!important;line-height:1.45}
+.bkl-photo-sharing{display:flex;align-items:flex-start;gap:10px;font-size:13px!important;line-height:1.45;color:#ddd!important}.bkl-photo-sharing input{width:20px;height:20px;flex:0 0 auto;accent-color:#e5a331}
+.bkl-admin-photo-header{display:flex;gap:12px;align-items:center;min-width:0}.bkl-admin-photo-header .account-admin-main{min-width:0;overflow-wrap:anywhere}.bkl-admin-avatar{width:52px;height:52px;font-size:23px;border-color:#393939}
 </style>
 </head>
 <body>
@@ -735,10 +740,12 @@
       <section id="bklProfilePhotoPanel" class="public-profile-form">
         <h2>PROFILBILD</h2>
         <div id="bklProfileAvatar" class="profile-avatar bkl-photo-avatar bkl-photo-preview"><span aria-hidden="true">👤</span><img hidden alt="Vorschau deines Profilbildes"></div>
-        <p class="payment-meta">Freiwillig. Nur in deinem eigenen Konto sichtbar. Dein Foto wird quadratisch zugeschnitten und verkleinert.</p>
+        <p class="payment-meta">Freiwillig. Standardmäßig nur in deinem eigenen Konto sichtbar. Dein Foto wird quadratisch zugeschnitten und verkleinert.</p>
         <input id="bklProfilePhotoInput" type="file" accept="image/*" hidden>
         <button id="bklProfilePhotoChoose" type="button" class="btn btn-outline full-btn" disabled>FOTO AUSWÄHLEN</button>
+        <label id="bklProfilePhotoVisibility" class="bkl-photo-sharing" hidden><input id="bklProfilePhotoShare" type="checkbox" disabled> <span>Mein Profilbild auch den Master-Admins in der Kontenverwaltung anzeigen.</span></label>
         <button id="bklProfilePhotoSave" type="button" class="btn btn-orange full-btn" hidden disabled>PROFILBILD SPEICHERN</button>
+        <button id="bklProfilePhotoShareSave" type="button" class="btn btn-outline full-btn" hidden disabled>SICHTBARKEIT SPEICHERN</button>
         <button id="bklProfilePhotoCancel" type="button" class="btn btn-outline full-btn" hidden disabled>ABBRECHEN</button>
         <button id="bklProfilePhotoRemove" type="button" class="btn btn-outline full-btn" hidden disabled>PROFILBILD ENTFERNEN</button>
         <p id="bklProfilePhotoStatus" role="status" aria-live="polite"></p>
@@ -809,7 +816,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./assets/bkl-qr-core.js"></script>
 <script src="./supabase-config.js"></script>
-<script src="app.js?v=1.0-profile-photo-1"></script>
+<script src="app.js?v=1.0-account-photos-1"></script>
 <script src="registration-status.js?v=1.0"></script>
 <script src="race-v0987.js?v=1.0"></script>
 <script src="sponsors-v0989.js?v=1.0"></script>

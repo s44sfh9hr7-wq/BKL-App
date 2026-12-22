@@ -8,6 +8,8 @@ const EVENT_STORAGE_KEY="bkl-v081-event";
 for(const key of [EVENT_STORAGE_KEY,"bkl-v086-bonus"]){try{localStorage.removeItem(key);}catch(_){}}
 let eventAccessGeneration=0;
 function clearPrivilegedEventMemory(){
+ window.bklTeamPhoto?.clear();
+ window.bklMasterPhotos?.clear();
  ++eventAccessGeneration;
  window.BKL_EVENT_CACHE=[];
  adminEventList=[];galleryEvents=[];eventData=null;
@@ -114,6 +116,8 @@ const modal = $("modal");
 let bklApprovedMapKey="";
 
 function showPage(page){
+  if(page!=="team")window.bklTeamPhoto?.clear(false);
+  if(page!=="admin")window.bklMasterPhotos?.clear();
   if(page!=="current-event"&&bklApprovedMapKey){bklApprovedMapKey="";bklRenderStartMap(publicEvent());}
   if(page!=="participant-registration")window.bklRegularConsent?.invalidate();
   if(page!=="admin"){window.bklAuditAdmin?.hide();window.bklOrgaTeams?.hide();}
@@ -732,6 +736,7 @@ async function openBklRehearsalTeams(id){
    });
    button("TESTTEAM EINREICHEN",()=>bklSubmitWithTeamSize({team:t,event:{_dbId:id},scope:current,read:()=>rpc("bkl_my_team_overview"),perform:()=>act("submit",{p_team_id:t.id}),returnToTest:true}));
   }
+  window.bklTeamPhoto?.mount(panel,{team:t,event:adminEventList.find(e=>e._dbId===id),scope:()=>modal.open&&panel.isConnected&&current(),rehearsal:true});
   mountBklCaptainControls(panel,{team:t,event:adminEventList.find(e=>e._dbId===id),scope:current,returnToTest:true});
   mountBklOwnTeamExit(panel,{team:t,event:adminEventList.find(e=>e._dbId===id),returnToTest:true});
   el("h3","Testteams verwalten");
@@ -942,6 +947,7 @@ function openGuidedPublish(){
     }}]);
 }
 function renderAdminRole(){
+  if(demoRole!=="master")window.bklMasterPhotos?.clear();
   window.bklAuditAdmin?.checkContext();
   window.bklOrgaTeams?.check();
   const roleLine=$("adminRoleLine"), system=$("systemAdminModule"), accounts=$("accountsAdminModule"), badge=$("globalRoleBadge");
@@ -1110,7 +1116,7 @@ async function bklRemoveLegalDocument(type){
 }
 
 function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));}
-let masterAccountRows=[], masterSuccessionRows=null;
+let masterAccountRows=[], masterSuccessionRows=null,masterAccountGeneration=0;
 function masterSuccessionControls(x){
  const protectedNote='<small class="account-protected">Master-Entzug nur im Vier-Augen-Verfahren</small>';
  if(x.id===currentAuthUser?.id)return protectedNote;
@@ -1149,18 +1155,21 @@ async function openAccountsAdmin(){
   jumpToPanel($("accountsAdminPanel")); await loadMasterAccounts();
 }
 async function loadMasterAccounts(){
-  const list=$("accountAdminList"); if(!list||!window.bklSupabase)return;
+  const list=$("accountAdminList"),viewer=currentAuthUser?.id,version=++masterAccountGeneration; if(!list||!window.bklSupabase||demoRole!=="master"||!viewer)return;
+  window.bklMasterPhotos?.clear();
   list.innerHTML='<div class="empty-state"><h3>KONTEN WERDEN GELADEN</h3></div>';
   const [{data,error},pending]=await Promise.all([
    window.bklSupabase.rpc("bkl_master_list_accounts"),
    window.bklSupabase.rpc("bkl_master_succession",{p_action:"list"})
   ]);
+  if(version!==masterAccountGeneration||currentAuthUser?.id!==viewer||!demoLoggedIn||demoRole!=="master"||$("accountsAdminPanel")?.classList.contains("hidden")||!$("adminPage")?.classList.contains("active-page"))return;
   masterSuccessionRows=pending.error?null:pending.data;
   if(error){list.innerHTML=`<div class="empty-state"><h3>KONTEN NICHT VERFÜGBAR</h3><p>${esc(error.message)}</p><p>Bitte zuerst supabase-v0969.sql ausführen.</p></div>`;return;}
   masterAccountRows=Array.isArray(data)?data:[]; renderMasterAccounts();
 }
 function renderMasterAccounts(){
-  const list=$("accountAdminList");if(!list)return;
+  const list=$("accountAdminList");if(!list||demoRole!=="master"||!demoLoggedIn||!currentAuthUser?.id||$("accountsAdminPanel")?.classList.contains("hidden")||!$("adminPage")?.classList.contains("active-page"))return;
+  window.bklMasterPhotos?.clear();
   const q=($("accountAdminSearch")?.value||"").trim().toLowerCase();
   const rows=masterAccountRows.filter(x=>[x.alias,x.first_name,x.last_name,x.email].join(" ").toLowerCase().includes(q));
   $("accountCountBadge").textContent=`${rows.length} KONTO${rows.length===1?"":"EN"}`;
@@ -1174,7 +1183,7 @@ function renderMasterAccounts(){
       action += role==="user"?`<button class="mini-action" data-grant-orga="${esc(x.id)}">ZUM ORGA-TEAM ERNENNEN</button>`:`<button class="mini-action" data-grant-master="${esc(x.id)}">ZUM MASTER-ADMIN ERNENNEN</button><button class="mini-action danger-lite" data-revoke-orga="${esc(x.id)}">ORGA-RECHTE ENTZIEHEN</button>`;
       action += `<button class="mini-action" data-toggle-lock="${esc(x.id)}">${x.account_locked?"KONTO ENTSPERREN":"KONTO SPERREN"}</button><button class="mini-action danger-lite" data-delete-account="${esc(x.id)}">KONTO LÖSCHEN</button>`;
     }
-    return `<div class="account-admin-card"><div class="account-admin-main"><strong>${esc(x.alias||"Ohne Alias")}</strong><span>${esc(name)}</span><small>${esc(x.email||"–")} · Geburtsdatum ${dob}</small></div><div class="account-admin-side"><span class="team-status ${role==="master"?"team-status-confirmed":role==="orga"?"team-status-submitted":""}">${accountRoleLabel(role)}</span><small>${x.account_locked?"KONTO GESPERRT":"Konto aktiv"}</small>${action}</div></div>`;
+    return `<div class="account-admin-card"><div class="bkl-admin-photo-header"><div class="profile-avatar bkl-photo-avatar bkl-admin-avatar" data-bkl-master-photo-id="${esc(x.id)}"><span aria-hidden="true">👤</span><img hidden alt="Freigegebenes Profilbild"></div><div class="account-admin-main"><strong>${esc(x.alias||"Ohne Alias")}</strong><span>${esc(name)}</span><small>${esc(x.email||"–")} · Geburtsdatum ${dob}</small></div></div><div class="account-admin-side"><span class="team-status ${role==="master"?"team-status-confirmed":role==="orga"?"team-status-submitted":""}">${accountRoleLabel(role)}</span><small>${x.account_locked?"KONTO GESPERRT":"Konto aktiv"}</small>${action}</div></div>`;
   }).join("");
   list.querySelectorAll("[data-grant-orga]").forEach(b=>b.onclick=()=>confirmRoleGrant(b.dataset.grantOrga,"orga"));
   list.querySelectorAll("[data-grant-master]").forEach(b=>b.onclick=()=>confirmRoleGrant(b.dataset.grantMaster,"master"));
@@ -1183,6 +1192,7 @@ function renderMasterAccounts(){
   list.querySelectorAll("[data-delete-account]").forEach(b=>b.onclick=()=>confirmAccountDelete(b.dataset.deleteAccount));
   list.querySelectorAll("[data-master-request]").forEach(b=>b.onclick=()=>confirmMasterSuccession(b.dataset.masterRequest,null));
   list.querySelectorAll("[data-master-approve]").forEach(b=>b.onclick=()=>confirmMasterSuccession(b.dataset.masterTarget,b.dataset.masterApprove));
+  void window.bklMasterPhotos?.load(list);
 }
 async function confirmOrgaRevoke(userId){
  const x=masterAccountRows.find(a=>a.id===userId); if(!x)return;
@@ -2267,6 +2277,8 @@ function jumpToPanel(panel){
 }
 function jumpToOpenAdminModule(){requestAnimationFrame(()=>requestAnimationFrame(()=>{const p=[...document.querySelectorAll(".admin-workspace")].find(x=>!x.classList.contains("hidden"));if(p)p.scrollIntoView({behavior:"smooth",block:"start"});}));}
 function closeAdminPanels(){
+  window.bklMasterPhotos?.clear();
+  $("accountsAdminPanel")?.classList.add("hidden");
   window.bklAuditAdmin?.hide();
   window.bklOrgaTeams?.hide();
   rulesOpenSeq++;rulesEditor=null;
@@ -3440,6 +3452,7 @@ async function refreshRealTeam({noticeOnly=false}={}){
     $("bklApproveRequest")?.addEventListener('click',async()=>{const alias=prompt('Alias des anfragenden Nutzers:');if(!alias)return;try{const r=await bklTeamRpc('approve_request',{p_team_id:t.id,p_team_name:alias});showModal('Beitrittsanfrage',r.message,[{label:'OK'}]);refreshRealTeam();}catch(e){showModal('Bestätigung fehlgeschlagen',e.message,[{label:'OK'}]);}});
     const captainScope=()=>current()&&$("teamPage")?.classList.contains("active-page")&&bklTeamCurrent?.id===t.id;
     $("bklSubmitTeam")?.addEventListener("click",async()=>{try{await bklSubmitWithTeamSize({team:t,event:ev,scope:captainScope,read:()=>loadBklOwnTeam(ev),perform:async()=>{const r=await bklTeamRpc("submit",{p_team_id:t.id});showModal("Team eingereicht",r.message,[{label:"OK"}]);refreshRealTeam();}});}catch(e){if(captainScope())showModal("Einreichen nicht möglich",e.message,[{label:"OK"}]);}});
+    window.bklTeamPhoto?.mount(box,{team:t,event:ev,scope:captainScope});
     mountBklCaptainControls(box,{team:t,event:ev,scope:captainScope});
     mountBklOwnTeamExit(box,{team:t,event:ev});
   }
@@ -4463,9 +4476,9 @@ async function bklSubmitWithTeamSize({team,event,scope,read,perform,returnToTest
 
 // Personal profile photo: private to this account, no external image URLs or browser storage.
 ;(()=>{
-  const input=$("bklProfilePhotoInput"),save=$("bklProfilePhotoSave"),cancel=$("bklProfilePhotoCancel"),remove=$("bklProfilePhotoRemove"),status=$("bklProfilePhotoStatus"),choose=$("bklProfilePhotoChoose");
-  if(!input||!save||!cancel||!remove||!status||!choose)return;
-  let owner=null,epoch=0,saved=null,draft=null,ready=false,busy=false;
+  const input=$("bklProfilePhotoInput"),save=$("bklProfilePhotoSave"),cancel=$("bklProfilePhotoCancel"),remove=$("bklProfilePhotoRemove"),status=$("bklProfilePhotoStatus"),choose=$("bklProfilePhotoChoose"),share=$("bklProfilePhotoShare"),shareSave=$("bklProfilePhotoShareSave"),shareLabel=$("bklProfilePhotoVisibility");
+  if(!input||!save||!cancel||!remove||!status||!choose||!share||!shareSave||!shareLabel)return;
+  let owner=null,epoch=0,saved=null,draft=null,ready=false,busy=false,savedShare=false;
   const valid=value=>typeof value==="string"&&value.length<=196608&&value.length%4===0&&value.startsWith("/9j/")&&/^[A-Za-z0-9+/]+={0,2}$/.test(value);
   function paint(id,value){
     const host=$(id);if(!host)return;
@@ -4479,25 +4492,27 @@ async function bklSubmitWithTeamSize({team,event,scope,read,perform,returnToTest
     save.disabled=busy||!draft||!owner;cancel.disabled=busy||!draft;
     remove.disabled=busy||!saved||!owner||!ready;
     save.hidden=!draft;cancel.hidden=!draft;remove.hidden=!saved;
+    shareLabel.hidden=!(draft||saved);share.disabled=busy||!owner||!ready||!(draft||saved);
+    shareSave.hidden=!saved||!!draft||share.checked===savedShare;shareSave.disabled=busy||!ready||shareSave.hidden;
   }
   function sessionChanged(){
     const next=demoLoggedIn?currentAuthUser?.id||null:null;
     if(next===owner)return;
-    owner=next;++epoch;saved=null;draft=null;ready=false;busy=false;input.value="";status.textContent="";draw();
+    owner=next;++epoch;saved=null;draft=null;ready=false;busy=false;savedShare=false;share.checked=false;input.value="";status.textContent="";draw();
   }
   const current=(id,version)=>owner===id&&currentAuthUser?.id===id&&demoLoggedIn&&epoch===version;
   const table=()=>window.bklSupabase.from("bkl_profile_photos");
   async function refresh(force=false){
     sessionChanged();
-    if(!owner||!window.bklSupabase||busy||draft||(!force&&ready))return;
+    if(!owner||!window.bklSupabase||busy||draft||share.checked!==savedShare||(!force&&ready))return;
     if(!$("accountPage")?.classList.contains("active-page")&&!$("profileDataPage")?.classList.contains("active-page"))return;
     const id=owner,version=++epoch;busy=true;status.textContent="Profilbild wird geladen …";draw();
     try{
-      const {data,error}=await table().select("jpeg_base64").eq("profile_id",id).maybeSingle();
+      const {data,error}=await table().select("jpeg_base64,master_visible").eq("profile_id",id).maybeSingle();
       if(!current(id,version))return;
       if(error)throw error;
       if(data&&!valid(data.jpeg_base64))throw Error("Ungültiges Bild");
-      saved=data?.jpeg_base64||null;ready=true;status.textContent="";
+      saved=data?.jpeg_base64||null;savedShare=data?.master_visible===true;share.checked=savedShare;ready=true;status.textContent="";
     }catch(_){if(current(id,version)){ready=false;status.textContent="Profilbild konnte nicht geladen werden. Öffne die Seite erneut.";}}
     finally{if(current(id,version)){busy=false;draw();}}
   }
@@ -4530,15 +4545,26 @@ async function bklSubmitWithTeamSize({team,event,scope,read,perform,returnToTest
     catch(e){if(current(id,version))status.textContent=e.message||"Foto konnte nicht geöffnet werden.";}
     finally{if(current(id,version)){busy=false;draw();}}
   });
-  cancel.addEventListener("click",()=>{if(busy)return;draft=null;status.textContent="";draw();});
+  cancel.addEventListener("click",()=>{if(busy)return;draft=null;share.checked=savedShare;status.textContent="";draw();});
+  share.addEventListener("change",draw);
   save.addEventListener("click",async()=>{
     sessionChanged();if(!owner||!draft||busy||!ready)return;
-    const id=owner,version=++epoch,photo=draft;busy=true;status.textContent="Profilbild wird gespeichert …";draw();
+    const id=owner,version=++epoch,photo=draft,visible=share.checked;busy=true;status.textContent="Profilbild wird gespeichert …";draw();
     try{
-      const {data,error}=await table().upsert({profile_id:id,jpeg_base64:photo},{onConflict:"profile_id"}).select("profile_id").single();
-      if(!current(id,version))return;if(error||data?.profile_id!==id)throw Error("Speicherung nicht bestätigt");
-      saved=photo;draft=null;status.textContent="Profilbild gespeichert.";
+      const {data,error}=await table().upsert({profile_id:id,jpeg_base64:photo,master_visible:visible},{onConflict:"profile_id"}).select("profile_id,master_visible").single();
+      if(!current(id,version))return;if(error||data?.profile_id!==id||data.master_visible!==visible)throw Error("Speicherung nicht bestätigt");
+      saved=photo;draft=null;savedShare=visible;share.checked=visible;status.textContent="Profilbild gespeichert.";
     }catch(_){if(current(id,version))status.textContent="Profilbild konnte nicht gespeichert werden. Bitte erneut versuchen.";}
+    finally{if(current(id,version)){busy=false;draw();}}
+  });
+  shareSave.addEventListener("click",async()=>{
+    sessionChanged();if(!owner||!saved||draft||busy||!ready||share.checked===savedShare)return;
+    const id=owner,version=++epoch,visible=share.checked;busy=true;status.textContent="Sichtbarkeit wird gespeichert …";draw();
+    try{
+      const {data,error}=await table().update({master_visible:visible}).eq("profile_id",id).select("profile_id,master_visible").single();
+      if(!current(id,version))return;if(error||data?.profile_id!==id||data.master_visible!==visible)throw Error("Änderung nicht bestätigt");
+      savedShare=visible;share.checked=visible;status.textContent=visible?"Profilbild für Master-Admins freigegeben.":"Profilbild wieder nur im eigenen Konto sichtbar.";
+    }catch(_){if(current(id,version))status.textContent="Sichtbarkeit konnte nicht gespeichert werden. Bitte erneut versuchen.";}
     finally{if(current(id,version)){busy=false;draw();}}
   });
   remove.addEventListener("click",async()=>{
@@ -4549,9 +4575,122 @@ async function bklSubmitWithTeamSize({team,event,scope,read,perform,returnToTest
       if(!current(id,version))return;if(error)throw error;
       const check=await table().select("jpeg_base64").eq("profile_id",id).maybeSingle();
       if(!current(id,version))return;if(check.error||check.data)throw Error("Entfernen nicht bestätigt");
-      saved=null;draft=null;status.textContent="Profilbild entfernt.";
+      saved=null;draft=null;savedShare=false;share.checked=false;status.textContent="Profilbild entfernt.";
     }catch(_){if(current(id,version))status.textContent="Entfernen konnte nicht bestätigt werden. Bitte erneut versuchen.";}
     finally{if(current(id,version)){busy=false;draw();}}
   });
-  window.bklProfilePhoto={sessionChanged,refresh};draw();
+  window.bklProfilePhoto={sessionChanged,refresh,convert};draw();
+})();
+
+
+// Team photo is separate from the personal avatar. Only the exact team can read it.
+;(()=>{
+ const panels=new Set();
+ const valid=x=>typeof x==="string"&&x.length<=196608&&x.length%4===0&&x.startsWith("/9j/")&&/^[A-Za-z0-9+/]+={0,2}$/.test(x);
+ function clear(rehearsal=null){
+  for(const entry of panels)if(!entry.root.isConnected||rehearsal===null||entry.rehearsal===rehearsal){entry.root.remove();panels.delete(entry);}
+ }
+ function mount(host,{team,event,scope,rehearsal=false}){
+  if(!host||team?.membership_status!=="active"||!event?._dbId||!scope()||!currentAuthUser?.id)return;
+  clear(rehearsal);
+  const viewer=currentAuthUser.id;
+  const root=document.createElement("section");root.className="public-profile-form bkl-team-photo-panel";
+  const entry={root,rehearsal};panels.add(entry);
+  const el=(tag,copy="",cls="")=>{const n=document.createElement(tag);n.textContent=copy;if(cls)n.className=cls;root.append(n);return n;};
+  el("h3","TEAMFOTO");
+  const avatar=el("div","","profile-avatar bkl-photo-avatar bkl-photo-preview");
+  const icon=document.createElement("span");icon.textContent="👥";icon.setAttribute("aria-hidden","true");avatar.append(icon);
+  const img=document.createElement("img");img.alt="Teamfoto";img.hidden=true;avatar.append(img);
+  el("p","Nur aktive Teammitglieder sehen dieses Foto. Verwende nur Bilder, mit deren Nutzung alle abgebildeten Personen einverstanden sind.","payment-meta");
+  const input=el("input");input.type="file";input.accept="image/*";input.hidden=true;
+  const button=(copy,cls)=>{const b=el("button",copy,"btn "+cls+" full-btn");b.type="button";b.hidden=true;b.disabled=true;return b;};
+  const choose=button("TEAMFOTO AUSWÄHLEN","btn-outline"),save=button("TEAMFOTO SPEICHERN","btn-orange"),cancel=button("ABBRECHEN","btn-outline"),remove=button("TEAMFOTO ENTFERNEN","btn-outline");
+  const status=el("p","Teamfoto wird geladen …");status.setAttribute("role","status");status.setAttribute("aria-live","polite");
+  let saved=null,draft=null,editable=false,busy=false;
+  const current=()=>root.isConnected&&demoLoggedIn&&currentAuthUser?.id===viewer&&scope();
+  function draw(){
+   const value=draft||saved;
+   if(valid(value)){img.src="data:image/jpeg;base64,"+value;img.hidden=false;icon.hidden=true;}
+   else{img.hidden=true;img.removeAttribute("src");icon.hidden=false;}
+   choose.hidden=!editable;choose.disabled=busy||!editable;input.disabled=choose.disabled;
+   save.hidden=!editable||!draft;save.disabled=busy||!editable||!draft;
+   cancel.hidden=!editable||!draft;cancel.disabled=busy||!draft;
+   remove.hidden=!editable||!saved;remove.disabled=busy||!editable||!saved;
+  }
+  async function rpc(action,jpeg=null){
+   if(!current())throw Error("Bitte öffne dein Team erneut.");
+   const {data,error}=await window.bklSupabase.rpc("bkl_team_photo",{p_event_id:event._dbId,p_team_id:team.id,p_action:action,p_jpeg:jpeg});
+   if(!current())throw Error("Team gewechselt.");
+   if(error||data?.ok!==true||data.team_id!==team.id||typeof data.can_edit!=="boolean"||(data.jpeg_base64!==null&&!valid(data.jpeg_base64)))throw Error("Teamfoto nicht verfügbar.");
+   return data;
+  }
+  async function load(){
+   busy=true;draw();
+   try{const data=await rpc("get");saved=data.jpeg_base64;editable=data.can_edit;status.textContent=editable?"":"Nur der Teamkapitän kann das Foto bearbeiten.";}
+   catch(_){if(current())status.textContent="Teamfoto konnte nicht geladen werden. Öffne dein Team erneut.";}
+   finally{if(current()){busy=false;draw();}}
+  }
+  choose.onclick=()=>input.click();
+  input.onchange=async()=>{
+   const f=input.files?.[0];input.value="";if(!current()||!editable||busy||!f)return;
+   busy=true;draft=null;status.textContent="Foto wird vorbereitet …";draw();
+   try{const value=await window.bklProfilePhoto.convert(f);if(current()){draft=value;status.textContent="Vorschau – erst mit Speichern wird das Foto übernommen.";}}
+   catch(e){if(current())status.textContent=e.message||"Foto konnte nicht geöffnet werden.";}
+   finally{if(current()){busy=false;draw();}}
+  };
+  cancel.onclick=()=>{if(current()&&!busy){draft=null;status.textContent="";draw();}};
+  async function mutate(action){
+   if(!current()||busy||!editable||(action==="save"&&!draft)||(action==="remove"&&!saved))return;
+   busy=true;status.textContent=action==="save"?"Teamfoto wird gespeichert …":"Teamfoto wird entfernt …";draw();
+   try{
+    const data=await rpc(action,action==="save"?draft:null);
+    if((action==="save"&&data.jpeg_base64!==draft)||(action==="remove"&&data.jpeg_base64!==null))throw Error("Änderung nicht bestätigt.");
+    saved=data.jpeg_base64;editable=data.can_edit;draft=null;status.textContent=action==="save"?"Teamfoto gespeichert.":"Teamfoto entfernt.";
+   }catch(_){if(current())status.textContent="Änderung nicht bestätigt. Bitte öffne dein Team erneut.";}
+   finally{if(current()){busy=false;draw();}}
+  }
+  save.onclick=()=>void mutate("save");remove.onclick=()=>void mutate("remove");
+  if(rehearsal)host.append(root);else if(host.querySelector("h2"))host.querySelector("h2").after(root);else host.prepend(root);
+  void load();
+ }
+ window.bklTeamPhoto={clear,mount};
+})();
+
+modal.addEventListener("close",()=>window.bklTeamPhoto?.clear(true));
+
+// Only explicitly released photos can be requested by the existing Master account view.
+;(()=>{
+ let epoch=0;
+ const valid=x=>typeof x==="string"&&x.length<=196608&&x.length%4===0&&x.startsWith("/9j/")&&/^[A-Za-z0-9+/]+={0,2}$/.test(x);
+ function clear(){
+  ++epoch;
+  document.querySelectorAll("[data-bkl-master-photo-id]").forEach(el=>{
+   const img=el.querySelector("img"),icon=el.querySelector("span");
+   if(img){img.hidden=true;img.removeAttribute("src");}if(icon)icon.hidden=false;
+  });
+ }
+ async function load(list){
+  clear();
+  const id=currentAuthUser?.id,version=epoch;
+  const still=()=>id&&currentAuthUser?.id===id&&demoLoggedIn&&demoRole==="master"&&version===epoch&&list.isConnected&&$("adminPage")?.classList.contains("active-page")&&!$("accountsAdminPanel")?.classList.contains("hidden");
+  if(!still())return;
+  const slots=[...list.querySelectorAll("[data-bkl-master-photo-id]")];
+  const map=new Map(slots.map(el=>[el.dataset.bklMasterPhotoId,el]));
+  const ids=[...map.keys()].filter(bklPublicEventId);
+  for(let i=0;i<ids.length;i+=50){
+   if(!still())return;
+   const batch=ids.slice(i,i+50);
+   try{
+    const {data,error}=await window.bklSupabase.rpc("bkl_master_profile_photos",{p_ids:batch});
+    if(!still()||error||!Array.isArray(data))return;
+    for(const row of data){
+     if(!batch.includes(row.profile_id)||!valid(row.jpeg_base64))continue;
+     const el=map.get(row.profile_id);if(!el?.isConnected)continue;
+     const img=el.querySelector("img"),icon=el.querySelector("span");
+     img.src="data:image/jpeg;base64,"+row.jpeg_base64;img.hidden=false;icon.hidden=true;
+    }
+   }catch(_){return;}
+  }
+ }
+ window.bklMasterPhotos={clear,load};
 })();
