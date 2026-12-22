@@ -1,6 +1,6 @@
-const CACHE = "bkl-qr-security-1";
+const CACHE = "bkl-v1.0";
 const ASSETS = [
-  "./","./index.html","./styles.css","./app.js","./sponsors-v0989.js","./results-v0990.js","./news-v0991.js","./archive-v09934f.js","./supabase-config.js",
+  "./","./index.html","./styles.css","./manifest.webmanifest","./app.js?v=1.0","./registration-status.js?v=1.0","./race-v0987.js?v=1.0","./sponsors-v0989.js?v=1.0","./results-v0990.js?v=1.0","./news-v0991.js?v=1.0","./archive-v09934f.js?v=1.0","./own-account-delete.js?v=1.0","./supabase-config.js",
   "./assets/bkl-banner.jpeg","./assets/bkl-news-banner.jpeg","./assets/bkl-logo.png",
   "./assets/apple-touch-icon.png","./assets/icon-192.png","./assets/icon-512.png",
   "./assets/bkl-streckenkarte-oeffentlich.jpg","./assets/bkl-qr-core.js","./assets/bkl-live-karte.jpg",
@@ -12,7 +12,7 @@ self.addEventListener("fetch",e=>{
   const u=new URL(e.request.url);
   // Never handle/cache cross-origin Supabase requests or other non-GET traffic.
   if(u.origin!==location.origin||e.request.method!=="GET")return;
-  const core=u.origin===location.origin&&(u.pathname.endsWith("/")||/\/(index\.html|app\.js|archive-v09934f\.js|results-v0990\.js|styles\.css|supabase-config\.js)$/.test(u.pathname));
+  const core=u.origin===location.origin&&(u.pathname.endsWith("/")||/\/(index\.html|app\.js|registration-status\.js|race-v0987\.js|sponsors-v0989\.js|news-v0991\.js|archive-v09934f\.js|results-v0990\.js|own-account-delete\.js|manifest\.webmanifest|styles\.css|supabase-config\.js)$/.test(u.pathname));
   if(core)e.respondWith(fetch(e.request).then(r=>{const c=r.clone();caches.open(CACHE).then(x=>x.put(e.request,c));return r}).catch(()=>caches.match(e.request)));
   else e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request)));
 });

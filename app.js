@@ -991,7 +991,7 @@ document.querySelectorAll("[data-admin-module]").forEach(btn=>btn.addEventListen
   const ws=$("adminWorkspace");
   if(ws){
     ws.classList.remove("hidden");
-    ws.innerHTML=`<span class="eyebrow">V0.8.1 · ${demoRole==="master"?"MASTER":"ORGA"}</span><h2>${names[key]||"ADMIN-MODUL"}</h2><p>Dieses Modul ist hier nicht verfügbar.</p>`;
+    ws.innerHTML=`<span class="eyebrow">V1.0 · ${demoRole==="master"?"MASTER":"ORGA"}</span><h2>${names[key]||"ADMIN-MODUL"}</h2><p>Dieses Modul ist hier nicht verfügbar.</p>`;
     if(key==="sponsors") addSetupCompleteButton(ws,"sponsors");
     jumpToPanel(ws);
   }
@@ -1041,7 +1041,7 @@ async function openLegalDocumentAdmin(){
   if(demoRole!=="master")return;
   const ws=$("adminWorkspace");if(!ws)return;
   ws.classList.remove("hidden");
-  ws.innerHTML=`<span class="eyebrow">NUR MASTER-ADMIN · V0.9.9.9</span>
+  ws.innerHTML=`<span class="eyebrow">NUR MASTER-ADMIN · V1.0</span>
     <h2>SYSTEM & ADMINISTRATION</h2><h3>📁 Rechtliches & Dokumentenverwaltung</h3>
     <p>PDFs zentral in Supabase veröffentlichen. Die Links im Footer öffnen automatisch die aktuelle Fassung.</p>
     <div id="bklLegalAdminList" class="bkl-legal-list"><p>Dokumente werden geladen …</p></div><section id="bklConsentApproval"></section>

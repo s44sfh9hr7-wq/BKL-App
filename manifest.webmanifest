@@ -5,7 +5,7 @@
   "display": "standalone",
   "background_color": "#070707",
   "theme_color": "#0a0a0a",
-  "description": "Prototyp der BKL-App – Bierkistenlauf Polch",
+  "description": "Offizielle BKL-App – Bierkistenlauf Polch, Version 1.0",
   "icons": [
     {
       "src": "assets/icon-192.png",
