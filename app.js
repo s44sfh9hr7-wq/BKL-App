@@ -93,6 +93,7 @@ scrim.addEventListener("click",closeMenu);
 const modal = $("modal");
 
 function showPage(page){
+  if(page!=="participant-registration")window.bklRegularConsent?.invalidate();
   if(page!=="admin"){window.bklAuditAdmin?.hide();window.bklOrgaTeams?.hide();}
   document.querySelectorAll(".page").forEach(el=>el.classList.remove("active-page"));
   let target = $("homePage");
@@ -284,12 +285,13 @@ document.addEventListener("click",(e)=>{
     if(!demoLoggedIn){ showPage("account"); return; }
     if(!publicParticipantAgeEligible()){
       showModal("Teilnehmeranmeldung gesperrt",
-        "Das aktuell eingestellte Mindestalter für BKL 2027 wird am Veranstaltungstag nicht erreicht.",
+        "Das für diese Veranstaltung eingestellte Mindestalter wird am Veranstaltungstag nicht erreicht.",
         [{label:"OK"}]);
       return;
     }
     showPage("participant-registration");
     fillParticipantProfile();
+    window.bklRegularConsent?.refresh(true);
     return;
   }
 
@@ -299,7 +301,6 @@ document.addEventListener("click",(e)=>{
     void window.bklMyRegistration?.open();
     return;
   }
-  if(page==="participant-submit") { submitParticipantRegistration(); return; }
   if(page==="live"){ openPublicLive(); return; }
   if(page==="profile-data"){ openPersonalProfile(); return; }
   // Protected future functions
@@ -378,6 +379,7 @@ async function loadOwnProfile(){
 async function syncAuthState(){
   if(!window.bklSupabase) return;
   const {data:{session}}=await window.bklSupabase.auth.getSession();
+  if(currentAuthUser?.id!==session?.user?.id)window.bklRegularConsent?.invalidate();
   currentAuthUser=session?.user||null;
   demoLoggedIn=!!currentAuthUser;
   renderBklTeamNotices();
@@ -911,7 +913,7 @@ async function openLegalDocumentAdmin(){
   ws.innerHTML=`<span class="eyebrow">NUR MASTER-ADMIN · V0.9.9.9</span>
     <h2>SYSTEM & ADMINISTRATION</h2><h3>📁 Rechtliches & Dokumentenverwaltung</h3>
     <p>PDFs zentral in Supabase veröffentlichen. Die Links im Footer öffnen automatisch die aktuelle Fassung.</p>
-    <div id="bklLegalAdminList" class="bkl-legal-list"><p>Dokumente werden geladen …</p></div>
+    <div id="bklLegalAdminList" class="bkl-legal-list"><p>Dokumente werden geladen …</p></div><section id="bklConsentApproval"></section>
     <p class="payment-meta">Nur die beiden berechtigten Master-Admins dürfen Dateien verändern. Maximal 10 MB pro PDF.</p>`;
   jumpToPanel(ws);
   await bklRenderLegalAdmin();
@@ -930,6 +932,7 @@ async function bklRenderLegalAdmin(){
     host.querySelectorAll("[data-legal-view]").forEach(b=>b.onclick=()=>bklOpenLegalDocument(b.dataset.legalView));
     host.querySelectorAll("[data-legal-upload]").forEach(input=>input.onchange=()=>bklUploadLegalDocument(input.dataset.legalUpload,input.files?.[0]));
     host.querySelectorAll("[data-legal-remove]").forEach(b=>b.onclick=()=>bklRemoveLegalDocument(b.dataset.legalRemove));
+    await bklRenderConsentApproval();
   }catch(err){host.innerHTML=`<div class="empty-state"><p>Dokumente konnten nicht geladen werden: ${esc(err.message)}</p><p>Bitte zuerst das SQL-Skript V0.9.9.9 in Supabase ausführen.</p></div>`;}
 }
 async function bklAssertMaster(){
@@ -2474,6 +2477,7 @@ function renderPrivateRehearsalCards(source){
  }
 }
 function renderPublicEventUI(){
+  window.bklRegularConsent?.refresh();
   const ev=publicEvent();
   const has=!!ev;
   clearCountdown();
@@ -2750,6 +2754,7 @@ window.addEventListener("load", async()=>{
   await ensureProfileAfterLogin();
   await syncAuthState();
   window.bklSupabase.auth.onAuthStateChange(async(event,session)=>{
+    if(currentAuthUser?.id!==session?.user?.id)window.bklRegularConsent?.invalidate();
     currentAuthUser=session?.user||null; demoLoggedIn=!!currentAuthUser;
     renderBklTeamNotices();
     window.bklMyRegistration?.sessionChanged();
@@ -3048,17 +3053,6 @@ function fillParticipantProfile(){
  const p=currentProfile||{};
  const values=[`${p.first_name||''} ${p.last_name||''}`.trim(),p.alias||'',p.date_of_birth||'',currentAuthUser?.email||''];
  document.querySelectorAll('#participantRegistrationPage .readonly-data strong').forEach((el,i)=>el.textContent=values[i]||'Nicht hinterlegt');
-}
-async function submitParticipantRegistration(){
- const check=[...document.querySelectorAll('#participantRegistrationPage input[type="checkbox"]')];
- if(check.length<5||check.slice(0,4).some(c=>!c.checked)){showModal("Bestätigungen fehlen","Bitte alle vier Pflichtbestätigungen auswählen.",[{label:"OK"}]);return;}
- try{
-  const ev=bklRegistrationEvent();
-  const {data,error}=await window.bklSupabase.rpc('bkl_participant_register',{p_event_id:ev._dbId,p_terms:true,p_rules:true,p_risks:true,p_accuracy:true,p_photo:check[4].checked});
-  if(error)throw error;
-  void window.bklMyRegistration?.refreshTile();
-  showModal("Anmeldung gespeichert","Deine persönlichen Bestätigungen wurden gespeichert. Ob deine Teilnahme schon bestätigt ist, siehst du unter „Meine Anmeldung“.",[{label:"ZU MEINEM TEAM",action:()=>{modal.close();showPage('team');refreshRealTeam();}},{label:"OK"}]);
- }catch(e){showModal("Anmeldung nicht gespeichert",e.message,[{label:"OK"}]);}
 }
 function openBklTeamInput({title,label,hint,placeholder,submit,busyLabel,validate,run,onSuccess,singleToken=false}){
  const dialog=$("bklTeamInputDialog");
@@ -3506,5 +3500,241 @@ $("teamAdminSearch")?.addEventListener("input",()=>{if(ctx&&!selected)draw();});
 $("teamAdminFilter")?.addEventListener("change",()=>{if(ctx&&!selected)draw();});
 $("teamDetailBack")?.addEventListener("click",()=>{if(!same(ctx,context()))return;seq++;selected=null;detail.classList.add("hidden");content.replaceChildren();list.classList.remove("hidden");draw();});
 window.bklOrgaTeams={open,hide:clear,check};
+
+})();
+
+// Append to existing app.js. Hook bklRenderLegalAdmin success as described.
+let bklConsentApprovalGeneration=0;
+async function bklRenderConsentApproval(){
+ const generation=++bklConsentApprovalGeneration;
+ const host=$("bklConsentApproval");if(!host)return;
+ const uid=currentAuthUser?.id,ev=eventData?._dbId;
+ const live=()=>generation===bklConsentApprovalGeneration&&host.isConnected&&$("bklConsentApproval")===host&&demoRole==="master"&&currentAuthUser?.id===uid
+   &&eventData?._dbId===ev&&!$("adminWorkspace")?.classList.contains("hidden")&&$("adminPage")?.classList.contains("active-page");
+ const add=(parent,tag,text)=>{const x=document.createElement(tag);if(text!=null)x.textContent=text;parent.appendChild(x);return x;};
+ host.replaceChildren();host.className="payment-card";
+ add(host,"h3","Teilnahmeerklärungen");
+ if(!uid||!ev||eventData?.type==="test"){add(host,"p","Wähle zuerst einen regulären BKL. Private Probeläufe brauchen diese PDFs nicht.");return;}
+ add(host,"p","Lade zuerst Teilnahmebedingungen und Datenschutz hoch. Die beiden Erklärungstexte sind aus den verbindlichen, genehmigten Unterlagen zu übernehmen. Eine neue PDF-Fassung erfordert erneute Freigabe.");
+ const state=add(host,"p","Prüfe aktuelle Fassungen …");
+ const read=async()=>{const {data,error}=await window.bklSupabase.rpc("bkl_master_consent_declarations",{p_event:ev});if(error)throw error;return data;};
+ let data;try{data=await read();}catch(e){if(live())state.textContent="Erklärungen können nicht geladen werden: "+e.message;return;}
+ if(!live()||!data||data.event_id!==ev)return;
+ state.textContent=data.event_name+" · "+(data.revision?"Erklärungsfassung "+data.revision+" freigegeben":"Noch nicht freigegeben");
+ const docs=data.documents;
+ if(!docs?.terms||!docs?.privacy){add(host,"p","Zuerst beide erforderlichen PDFs hinterlegen.");return;}
+ for(const [key,title] of [["terms","Teilnahmebedingungen"],["privacy","Datenschutz"]]){
+  const d=docs[key];const line=add(host,"p",title+" · Fassung "+d.version+" ");
+  if(!new RegExp("^"+key+"/[a-zA-Z0-9/_-]+[.]pdf$").test(d.path))return;
+  const a=add(line,"a","PDF ansehen");a.href=bklLegalUrl({storage_path:d.path});a.target="_blank";a.rel="noopener noreferrer";
+ }
+ if(!data.editable){add(host,"p","Während des laufenden BKL nicht bearbeitbar.");return;}
+ function area(label,value){
+  const wrapper=add(host,"label",label);wrapper.style.display="block";wrapper.style.marginBlock=".7rem";const input=add(wrapper,"textarea");input.className="text-field";input.rows=4;input.maxLength=12000;input.value=value||"";return input;
+ }
+ const risks=area("Gesundheit, Freiwilligkeit und Eigenverantwortung",data.risks);
+ const alcohol=area("Mindestalter und verantwortungsvoller Umgang mit Alkohol",data.alcohol);
+ const confirm=add(host,"label");confirm.style.display="block";confirm.style.marginBlock=".7rem";const check=add(confirm,"input");check.type="checkbox";
+ add(confirm,"span"," Ich habe die Texte und beide PDF-Fassungen geprüft und gebe sie für diesen BKL frei.");
+ const save=add(host,"button","ERKLÄRUNGEN FREIGEBEN");save.type="button";save.className="btn btn-orange";
+ const sync=()=>{save.disabled=!risks.value.trim()||!alcohol.value.trim()||!check.checked;};
+ risks.oninput=alcohol.oninput=()=>{check.checked=false;sync();};check.onchange=sync;sync();
+ save.onclick=async()=>{
+  if(!live()||save.disabled)return;
+  save.disabled=true;state.textContent="Freigabe wird gespeichert …";
+  try{
+   const {data:result,error}=await window.bklSupabase.rpc("bkl_master_consent_declarations",{p_event:ev,p_expected:docs,p_risks:risks.value,p_alcohol:alcohol.value});
+   if(!live())return;if(error)throw error;if(!result?.revision||result.event_id!==ev)throw Error("Freigabe nicht bestätigt");
+   await bklRenderConsentApproval();
+  }catch(e){if(live()){state.textContent="Freigabe nicht bestätigt: "+e.message;check.checked=false;sync();}}
+ };
+}
+
+
+;(()=>{
+// Local UI candidate. Requires the coordinated regular-registration API.
+// No fallback may manufacture a statement or submit through the old flags-only RPC.
+function mountConsentView({root, context, loadDocuments, saveDocuments, resolvePdf, onSaved}) {
+ const title=root.querySelector('[data-consent-event]');
+ const status=root.querySelector('[data-consent-status]');
+ const form=root.querySelector('form');
+ const submit=form.querySelector('button[type="submit"]');
+ const retry=root.querySelector('[data-consent-retry]');
+ const fields=['terms','rules','privacy','risks','alcohol','accuracy'];
+ const controls=Object.fromEntries([...fields,'photo'].map(key=>[key,form.elements.namedItem(key)]));
+ const documents=fields.slice(0,-1);
+ const sources=Object.fromEntries(documents.map(key=>[key,root.querySelector('[data-consent-source="'+key+'"]')]));
+ let revision=null, proof={}, owner=null, generation=0, busy=false;
+ const same=(a,b)=>a&&b&&a.userId===b.userId&&a.eventId===b.eventId;
+ const current=(token,subject)=>token===generation&&same(subject,context());
+ function buttons(){
+  submit.disabled=busy||!revision||!same(owner,context())||documents.some(k=>!proof[k])||fields.some(k=>!controls[k].checked);
+  retry.disabled=busy;
+ }
+ function reset(){
+  for(const control of Object.values(controls))control.checked=false;
+  for(const source of Object.values(sources))source.replaceChildren();
+  title.textContent='Teilnehmeranmeldung';
+  owner=null;revision=null;proof={};
+ }
+ function node(tag,text){const el=root.ownerDocument.createElement(tag);el.textContent=text;return el;}
+ function pdf(key,document){
+  if(typeof document?.path!=='string'||!document.path.startsWith(key+'/')||
+     !/^[a-zA-Z0-9/_-]+\.pdf$/.test(document.path)||!Number.isInteger(document.version)||document.version<1)return null;
+  let url;
+  try{const u=new URL(resolvePdf(document.path));if(u.protocol!=='https:')return null;url=u.href;}catch{return null;}
+  return [JSON.stringify([document.path,document.version]),()=>{const a=node('a','PDF öffnen · Fassung '+document.version);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a;}];
+ }
+ function inline(key,document){
+  const entries=key==='rules'?document?.entries:typeof document?.text==='string'?[document.text]:null;
+  if(!['number','string'].includes(typeof document?.version)||!String(document.version).trim()||
+     !Array.isArray(entries)||!entries.length||entries.some(t=>typeof t!=='string'||!t.trim()))return null;
+  return [JSON.stringify([String(document.version),entries]),()=>{
+   const details=node('details','');
+   details.append(node('summary','Fassung '+document.version+' lesen'));
+   if(key==='rules'){
+    const ol=node('ol','');for(const entry of entries)ol.append(node('li',entry));details.append(ol);
+   }else{details.append(node('p',entries[0]));}
+   return details;
+  }];
+ }
+ function apply(subject,data){
+  if(data?.event_id!==subject.eventId||typeof data.event_name!=='string'||!data.event_name.trim())return false;
+  title.textContent=data.event_name;
+  const next={};
+  for(const key of documents){
+   const part=['terms','privacy'].includes(key)?pdf(key,data[key]):inline(key,data[key]);
+   if(!part||proof[key]!==part[0])controls[key].checked=false;
+   next[key]=part?.[0]??null;
+   sources[key].replaceChildren(part?part[1]():node('span','Noch nicht hinterlegt'));
+  }
+  proof=next;revision=data;
+  return true;
+ }
+ async function refresh(reason=''){
+  const subject=context(); const token=++generation;
+  if(!same(subject,owner))reset();
+  if(!subject?.userId||!subject?.eventId){busy=false;status.textContent='Keine Veranstaltung zur Anmeldung verfügbar.';buttons();return;}
+  owner={...subject};busy=true;revision=null;buttons();
+  status.textContent='Teilnahmeunterlagen werden geladen …';
+  try{
+   const data=await loadDocuments(subject.eventId);
+   if(!current(token,subject))return;
+   if(!apply(subject,data))throw new Error('Nicht für diese Veranstaltung verfügbar');
+   status.textContent=reason||(documents.some(key=>!proof[key])?'Die Teilnahmeunterlagen sind noch nicht vollständig.':'Bitte prüfe die Unterlagen und bestätige die Pflichtangaben.');
+  }catch{
+   if(!current(token,subject))return;
+   status.textContent='Teilnahmeunterlagen konnten nicht geladen werden. Bitte versuche es erneut.';
+  }finally{if(current(token,subject)){busy=false;buttons();}}
+ }
+ async function submitForm(event){
+  event.preventDefault();
+  buttons();if(submit.disabled)return;
+  const token=generation,subject=owner,snapshot=revision;
+  busy=true;buttons();status.textContent='Bestätigungen werden gespeichert …';
+  const accepted=Object.fromEntries([...fields,'photo'].map(k=>[k,controls[k].checked]));
+  try{
+   await saveDocuments({eventId:subject.eventId,snapshot,accepted});
+   if(!current(token,subject))return;
+   status.textContent='Deine persönlichen Bestätigungen wurden gespeichert.';
+   // Do not repeatedly submit this snapshot after a successful save.
+   revision=null;
+   onSaved?.();
+  }catch(error){
+   if(!current(token,subject))return;
+   if(error?.code==='PT409'){await refresh('Teilnahmeunterlagen wurden geändert. Bitte bestätige die neue Fassung.');return;}
+   status.textContent='Nicht gespeichert. Bitte versuche es erneut.';
+  }finally{if(current(token,subject)){busy=false;buttons();}}
+ }
+ function invalidate(){
+  ++generation;busy=false;reset();buttons();status.textContent='';
+ }
+ retry.addEventListener('click',()=>void refresh());
+ form.addEventListener('change',buttons);
+ form.addEventListener('submit',submitForm);
+ buttons();
+ return {refresh,invalidate};
+}
+
+(() => {
+ const root=$("regularConsent");
+ if(!root)return;
+ let renewal=null;
+ const photo=root.querySelector('[name="photo"]');
+ function photoUI(active){
+  const label=photo?.closest('label');
+  const heading=label?.previousElementSibling;
+  if(label)label.style.display=active?'none':'';
+  const note=root.querySelector('.photo-note');
+  if(note)note.style.display=active?'none':'';
+  if(heading)heading.style.display=active?'none':'';
+  if(photo){photo.disabled=active;if(active)photo.checked=false;}
+ }
+ function context(){
+  if(!$("participantRegistrationPage").classList.contains("active-page")||
+     !demoLoggedIn||!currentAuthUser?.id||isOrganizerRole()||
+     currentProfile?.account_locked)return null;
+  if(renewal)return renewal.userId===currentAuthUser.id?renewal:null;
+  if(!publicParticipantAgeEligible())return null;
+  const event=publicEvent();
+  return event?._dbId?{userId:currentAuthUser.id,eventId:event._dbId}:null;
+ }
+ function api(){if(!window.bklSupabase)throw new Error("Unterlagen nicht verfügbar.");return window.bklSupabase;}
+ async function canRenew(eventId){
+  const {data,error}=await api().rpc("bkl_my_registration_status",{p_event_id:eventId});
+  if(error)throw error;
+  return data?.access==="ok"&&data.renewal_allowed===true;
+ }
+ const view=mountConsentView({root,context,
+  loadDocuments:async eventId=>{
+   if(renewal&&!(await canRenew(eventId)))throw new Error("Erneute Bestätigung nicht mehr verfügbar.");
+   const {data,error}=await api().rpc("bkl_participant_documents",{p_event_id:eventId});
+   if(error)throw error;
+   return data;
+  },
+  saveDocuments:async ({eventId,snapshot,accepted})=>{
+   const {data,error}=await api().rpc("bkl_participant_register_versioned",{
+    p_event_id:eventId,p_documents:snapshot,p_terms:accepted.terms,p_rules:accepted.rules,
+    p_privacy:accepted.privacy,p_risks:accepted.risks,p_alcohol:accepted.alcohol,
+    p_accuracy:accepted.accuracy,p_photo:accepted.photo
+   });
+   if(error)throw error;
+   if(data?.ok!==true)throw new Error("Bestätigung konnte nicht gespeichert werden.");
+  },
+  resolvePdf:path=>bklLegalUrl({storage_path:path}),
+  onSaved:()=>{
+   void window.bklMyRegistration?.refreshTile();
+   showModal("Anmeldung gespeichert","Deine persönlichen Bestätigungen wurden gespeichert. Deinen Teilnahmestatus findest du unter „Meine Anmeldung“.",[
+    {label:"ZU MEINEM TEAM",action:()=>{modal.close();showPage("team");void refreshRealTeam();}},
+    {label:"OK"}
+   ]);
+  }
+ });
+ let ownerKey=null;
+ function refresh(force=false){
+  if(!$("participantRegistrationPage").classList.contains("active-page"))return;
+  const subject=context(), next=subject?JSON.stringify([subject.userId,subject.eventId]):"unavailable";
+  if(force||next!==ownerKey){ownerKey=next;void view.refresh();}
+ }
+ async function openRenewal(eventId,userId,isCurrent){
+  const live=()=>isCurrent()&&demoLoggedIn&&currentAuthUser?.id===userId&&!isOrganizerRole()&&!currentProfile?.account_locked;
+  if(!live()||!eventId)return;
+  try{
+   if(!(await canRenew(eventId))){if(live())void window.bklMyRegistration?.open(true);return;}
+   if(!live())return;
+   view.invalidate();
+   renewal={eventId,userId};
+   photoUI(true);
+   showPage("participant-registration");
+   fillParticipantProfile();
+   refresh(true);
+  }catch{
+   if(live())showModal("Status nicht abrufbar","Versuch es mit „Status aktualisieren“ erneut.",[{label:"OK"}]);
+  }
+ }
+ window.bklRegularConsent={refresh,openRenewal,invalidate:()=>{
+  ownerKey=null;renewal=null;photoUI(false);view.invalidate();
+ }};
+})();
 
 })();

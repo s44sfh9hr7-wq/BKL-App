@@ -372,7 +372,7 @@
 
   <main id="participantRegistrationPage" class="page">
     <section class="account-page-head">
-      <span class="eyebrow">BKL 2027</span>
+      <span class="eyebrow">TEILNAHME</span>
       <h1>TEILNEHMERANMELDUNG</h1>
       <p>Persönliche Angaben und erforderliche Bestätigungen für deine aktive Teilnahme.</p>
     </section>
@@ -385,15 +385,31 @@
           <div><small>E-MAIL</small><strong>Aus BKL-Konto übernommen</strong></div>
         </div>
         <label class="field-label">MOBILNUMMER (OPTIONAL)</label><input class="text-field" type="tel" placeholder="+49 ...">
-        <h3 class="form-section-title">ERFORDERLICHE BESTÄTIGUNGEN</h3>
-        <label class="check-row"><input type="checkbox"><span>Ich bestätige die Teilnahmebedingungen.</span></label>
-        <label class="check-row"><input type="checkbox"><span>Ich bestätige das Regelwerk des BKL 2027.</span></label>
-        <label class="check-row"><input type="checkbox"><span>Ich bestätige die vorgesehene Haftungs-/Risikoerklärung.</span></label>
-        <label class="check-row"><input type="checkbox"><span>Ich bestätige die Richtigkeit meiner Angaben.</span></label>
-        <h3 class="form-section-title">FOTO & VIDEO – FREIWILLIG</h3>
-        <label class="check-row optional-consent"><input type="checkbox"><span>Ich bin mit der Veröffentlichung von Foto- und Videoaufnahmen einverstanden, auf denen ich erkennbar im Mittelpunkt stehe.</span></label>
-        <div class="photo-note"><b>HINWEIS</b><p>Bei Übersichts-, Stimmungs- oder Veranstaltungsaufnahmen mit zahlreichen Personen kann nicht in jedem Fall gewährleistet werden, dass einzelne Personen ohne individuelle Foto-/Videoeinwilligung nicht mit abgebildet werden. Die endgültige rechtliche Formulierung wird vor Produktivbetrieb geprüft.</p></div>
-        <button class="btn btn-orange full-btn" data-page="participant-submit">TEILNEHMERANMELDUNG ABSCHLIESSEN</button>
+        <section aria-labelledby="consentEvent" id="regularConsent">
+ <h2 id="consentEvent" data-consent-event>Teilnehmeranmeldung</h2>
+ <p data-consent-status class="payment-meta" role="status"></p>
+ <button type="button" class="btn btn-outline" data-consent-retry>Unterlagen neu laden</button>
+ <form>
+  <h3 class="form-section-title">Erforderliche Bestätigungen</h3>
+  <div data-consent-source="terms"></div>
+  <label class="check-row"><input type="checkbox" name="terms"><span>Ich bestätige die Teilnahmebedingungen.</span></label>
+  <div data-consent-source="rules"></div>
+  <label class="check-row"><input type="checkbox" name="rules"><span>Ich bestätige das Regelwerk dieser Veranstaltung.</span></label>
+  <div data-consent-source="privacy"></div>
+  <label class="check-row"><input type="checkbox" name="privacy"><span>Ich habe die Datenschutzhinweise zur Teilnahme gelesen.</span></label>
+  <div data-consent-source="risks"></div>
+  <label class="check-row"><input type="checkbox" name="risks"><span>Ich bestätige die Hinweise zu Gesundheit, Freiwilligkeit und Eigenverantwortung.</span></label>
+  <div data-consent-source="alcohol"></div>
+  <label class="check-row"><input type="checkbox" name="alcohol"><span>Ich bestätige die Hinweise zu Mindestalter und verantwortungsvollem Umgang mit Alkohol.</span></label>
+  <label class="check-row"><input type="checkbox" name="accuracy"><span>Ich bestätige die Richtigkeit meiner Angaben.</span></label>
+  <h3 class="form-section-title">Foto &amp; Video · freiwillig</h3>
+  <label class="check-row optional-consent"><input type="checkbox" name="photo"><span>Ich bin mit der Veröffentlichung von Foto- und Videoaufnahmen einverstanden, auf denen ich erkennbar im Mittelpunkt stehe.</span></label>
+<div class="photo-note"><b>HINWEIS</b><p>Bei Übersichts-, Stimmungs- oder Veranstaltungsaufnahmen mit zahlreichen Personen kann nicht in jedem Fall gewährleistet werden, dass einzelne Personen ohne individuelle Foto-/Videoeinwilligung nicht mit abgebildet werden. Die endgültige rechtliche Formulierung wird vor Produktivbetrieb geprüft.</p></div>
+        
+  <button type="submit" class="btn btn-orange full-btn" disabled>Teilnehmeranmeldung abschließen</button>
+ </form>
+</section>
+
       </div>
     </section>
   </main>
@@ -748,8 +764,8 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./assets/bkl-qr-core.js"></script>
 <script src="./supabase-config.js"></script>
-<script src="app.js?v=orga-team-notizen-1"></script>
-<script src="registration-status.js?v=1"></script>
+<script src="app.js?v=teilnahme-fassungen-kandidat"></script>
+<script src="registration-status.js?v=teilnahme-fassungen-kandidat"></script>
 <script src="race-v0987.js?v=probelauf-start-1"></script>
 <script src="sponsors-v0989.js"></script>
 <script src="results-v0990.js?v=bkl-archive-2026-rank-1"></script>

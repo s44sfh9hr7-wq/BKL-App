@@ -39,6 +39,12 @@ function interpret(data){
  if(data.membership==="invited")return state("Teameinladung offen","Nimm die Einladung unter „Konto“ an, wenn du dem Team beitreten möchtest.","pending","account");
  if(data.membership==="requested")return state("Beitrittsanfrage offen","Der Teamkapitän hat deine Anfrage noch nicht bestätigt.","pending");
  if(data.membership!=="active")return state("Noch keinem Team zugeordnet","Für deine Teilnahme brauchst du ein Team."+(!data.registration_open?" Die Anmeldung ist derzeit nicht geöffnet.":""),"pending",next);
+ if(data.documents_state==="outdated"&&['forming','submitted','payment_open'].includes(data.team_status)){
+  return state("Unterlagen erneut bestätigen","Mindestens eine Fassung hat sich geändert. Prüfe bitte die aktuellen Teilnahmeunterlagen.","pending",
+   data.renewal_allowed===true?"renew-participant-registration":data.registration_open?"participant-registration":null);
+ }
+ if(data.documents_state==="documents_unavailable"&&['forming','submitted','payment_open'].includes(data.team_status))
+  return state("Teilnahmeunterlagen noch nicht vollständig","Deine Bestätigungen können geprüft werden, sobald alle Unterlagen hinterlegt sind.","pending");
  if(data.team_status==="review_required")return state("Erneute Prüfung erforderlich","Die Orga muss eure Anmeldung erneut prüfen.","pending","team");
  if(!data.consents_complete)return state("Bestätigungen fehlen","Deine persönlichen Pflichtbestätigungen sind noch nicht vollständig.","pending",data.registration_open?"participant-registration":null);
  switch(data.team_status){
@@ -52,7 +58,7 @@ function interpret(data){
 }
 const missing=()=>state("Kein BKL verfügbar",isOrganizerRole()?"Derzeit ist kein Probelauf verfügbar.":"Derzeit gibt es keinen aktuellen BKL, für den du einen Anmeldestatus abrufen kannst.");
 const couldNotLoad=()=>state("Status nicht abrufbar","Deine Daten konnten gerade nicht geladen werden. Versuch es mit „Status aktualisieren“ erneut.","alert");
-function render(view,data=null){
+function render(view,data=null,onRenew=null){
  el("bklRegistrationHeadline").textContent=view.label;
  el("bklRegistrationDetail").textContent=view.detail;
  el("bklRegistrationResult").dataset.tone=view.tone;
@@ -62,7 +68,13 @@ function render(view,data=null){
  el("bklRegistrationConsents").textContent=valid?(data.consents_complete?"Vollständig":"Noch offen"):"";
  const next=el("bklRegistrationNext");
  next.hidden=!view.action||isOrganizerRole()&&view.action!=="account"&&view.action!=="profile-data";
- if(!next.hidden){
+ next.onclick=null;
+ if(view.action==="renew-participant-registration"&&!next.hidden){
+   delete next.dataset.page;
+   next.textContent="UNTERLAGEN ERNEUT BESTÄTIGEN";
+   next.hidden=!onRenew||!window.bklRegularConsent?.openRenewal;
+   next.onclick=next.hidden?null:()=>void onRenew();
+ }else if(!next.hidden){
    next.dataset.page=view.action;
    next.textContent=buttonText[view.action]||"WEITER";
  }else {delete next.dataset.page;next.textContent="";}
@@ -112,7 +124,10 @@ async function open(keepSelection=false){
   const data=await read(ev);
   if(current()){
    const view=interpret(data);
-   render(view,data);
+   render(view,data,async()=>{
+     if(!current()||!el("bklMyRegistrationPage").classList.contains("active-page"))return;
+     await window.bklRegularConsent?.openRenewal(ev._dbId,user,()=>current()&&el("bklMyRegistrationPage").classList.contains("active-page"));
+   });
    if(defaultEvent(events())?._dbId===ev._dbId)el("bklRegistrationTileStatus").textContent=view.label;
   }
  }catch{if(current())render(couldNotLoad());}
