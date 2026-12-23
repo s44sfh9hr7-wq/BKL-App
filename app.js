@@ -4476,9 +4476,10 @@ async function bklSubmitWithTeamSize({team,event,scope,read,perform,returnToTest
 
 // Personal profile photo: private to this account, no external image URLs or browser storage.
 ;(()=>{
+  const transition=$("bklProfilePhotoTransition"),transitionInfo=$("bklProfilePhotoTransitionInfo");
   const input=$("bklProfilePhotoInput"),save=$("bklProfilePhotoSave"),cancel=$("bklProfilePhotoCancel"),remove=$("bklProfilePhotoRemove"),status=$("bklProfilePhotoStatus"),choose=$("bklProfilePhotoChoose");
   if(!input||!save||!cancel||!remove||!status||!choose)return;
-  let owner=null,epoch=0,saved=null,draft=null,ready=false,busy=false;
+  let owner=null,epoch=0,saved=null,savedVisible=false,draft=null,ready=false,busy=false;
   const valid=value=>typeof value==="string"&&value.length<=196608&&value.length%4===0&&value.startsWith("/9j/")&&/^[A-Za-z0-9+/]+={0,2}$/.test(value);
   function paint(id,value){
     const host=$(id);if(!host)return;
@@ -4492,11 +4493,13 @@ async function bklSubmitWithTeamSize({team,event,scope,read,perform,returnToTest
     save.disabled=busy||!draft||!owner;cancel.disabled=busy||!draft;
     remove.disabled=busy||!saved||!owner||!ready;
     save.hidden=!draft;cancel.hidden=!draft;remove.hidden=!saved;
+    const oldPhoto=!!saved&&!savedVisible&&!draft;
+    if(transition&&transitionInfo){transition.hidden=!oldPhoto;transitionInfo.hidden=!oldPhoto;transition.disabled=busy||!owner||!ready||!oldPhoto;}
   }
   function sessionChanged(){
     const next=demoLoggedIn?currentAuthUser?.id||null:null;
     if(next===owner)return;
-    owner=next;++epoch;saved=null;draft=null;ready=false;busy=false;input.value="";status.textContent="";draw();
+    owner=next;++epoch;saved=null;savedVisible=false;draft=null;ready=false;busy=false;input.value="";status.textContent="";draw();
   }
   const current=(id,version)=>owner===id&&currentAuthUser?.id===id&&demoLoggedIn&&epoch===version;
   const table=()=>window.bklSupabase.from("bkl_profile_photos");
@@ -4510,7 +4513,7 @@ async function bklSubmitWithTeamSize({team,event,scope,read,perform,returnToTest
       if(!current(id,version))return;
       if(error)throw error;
       if(data&&!valid(data.jpeg_base64))throw Error("Ungültiges Bild");
-      saved=data?.jpeg_base64||null;ready=true;status.textContent="";
+      saved=data?.jpeg_base64||null;savedVisible=data?.master_visible===true;ready=true;status.textContent="";
     }catch(_){if(current(id,version)){ready=false;status.textContent="Profilbild konnte nicht geladen werden. Öffne die Seite erneut.";}}
     finally{if(current(id,version)){busy=false;draw();}}
   }
@@ -4544,11 +4547,11 @@ async function bklSubmitWithTeamSize({team,event,scope,read,perform,returnToTest
     finally{if(current(id,version)){busy=false;draw();}}
   });
   cancel.addEventListener("click",()=>{if(busy)return;draft=null;status.textContent="";draw();});
-  save.addEventListener("click",async()=>{
-    sessionChanged();if(!owner||!draft||busy||!ready)return;
+  async function savePhoto(legacy=false){
+    sessionChanged();if(!owner||busy||!ready||(legacy?(!saved||savedVisible||draft):!draft))return;
     // New voluntary uploads are also available to the role-checked Master account view.
     // Existing private images are never migrated by this client.
-    const id=owner,version=++epoch,photo=draft;busy=true;status.textContent="Profilbild wird gespeichert …";draw();
+    const id=owner,version=++epoch,photo=legacy?saved:draft;busy=true;status.textContent="Profilbild wird gespeichert …";draw();
     try{
       // The new disclosure takes effect only after the revised privacy PDF is published.
       // No previously private photo can be made visible just by opening the account.
@@ -4560,12 +4563,15 @@ async function bklSubmitWithTeamSize({team,event,scope,read,perform,returnToTest
         visible=!!privacy?.storage_path&&Number(privacy.version)>=2&&(verifiedPrivacyRevision||/^BKL-Datenschutz-V1\.1(?: ?\(\d+\))?\.pdf$/i.test(privacy.original_filename||""));
       }catch(_){}
       if(!current(id,version))return;
+      if(legacy&&!visible){status.textContent="Die aktualisierte Datenschutzerklärung ist noch nicht verfügbar. Bitte später erneut versuchen.";return;}
       const {data,error}=await table().upsert({profile_id:id,jpeg_base64:photo,master_visible:visible},{onConflict:"profile_id"}).select("profile_id,master_visible").single();
       if(!current(id,version))return;if(error||data?.profile_id!==id||data.master_visible!==visible)throw Error("Speicherung nicht bestätigt");
-      saved=photo;draft=null;status.textContent="Profilbild gespeichert.";
+      saved=photo;savedVisible=visible;draft=null;status.textContent="Profilbild gespeichert.";
     }catch(_){if(current(id,version))status.textContent="Profilbild konnte nicht gespeichert werden. Bitte erneut versuchen.";}
     finally{if(current(id,version)){busy=false;draw();}}
-  });
+  }
+  save.addEventListener("click",()=>void savePhoto());
+  transition?.addEventListener("click",()=>void savePhoto(true));
   remove.addEventListener("click",async()=>{
     sessionChanged();if(!owner||!saved||busy||!ready)return;
     const id=owner,version=++epoch;busy=true;status.textContent="Profilbild wird entfernt …";draw();
@@ -4574,7 +4580,7 @@ async function bklSubmitWithTeamSize({team,event,scope,read,perform,returnToTest
       if(!current(id,version))return;if(error)throw error;
       const check=await table().select("jpeg_base64").eq("profile_id",id).maybeSingle();
       if(!current(id,version))return;if(check.error||check.data)throw Error("Entfernen nicht bestätigt");
-      saved=null;draft=null;status.textContent="Profilbild entfernt.";
+      saved=null;savedVisible=false;draft=null;status.textContent="Profilbild entfernt.";
     }catch(_){if(current(id,version))status.textContent="Entfernen konnte nicht bestätigt werden. Bitte erneut versuchen.";}
     finally{if(current(id,version)){busy=false;draw();}}
   });
