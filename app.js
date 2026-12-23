@@ -1183,7 +1183,7 @@ function renderMasterAccounts(){
       action += role==="user"?`<button class="mini-action" data-grant-orga="${esc(x.id)}">ZUM ORGA-TEAM ERNENNEN</button>`:`<button class="mini-action" data-grant-master="${esc(x.id)}">ZUM MASTER-ADMIN ERNENNEN</button><button class="mini-action danger-lite" data-revoke-orga="${esc(x.id)}">ORGA-RECHTE ENTZIEHEN</button>`;
       action += `<button class="mini-action" data-toggle-lock="${esc(x.id)}">${x.account_locked?"KONTO ENTSPERREN":"KONTO SPERREN"}</button><button class="mini-action danger-lite" data-delete-account="${esc(x.id)}">KONTO LÖSCHEN</button>`;
     }
-    return `<div class="account-admin-card"><div class="bkl-admin-photo-header"><div class="profile-avatar bkl-photo-avatar bkl-admin-avatar" data-bkl-master-photo-id="${esc(x.id)}"><span aria-hidden="true">👤</span><img hidden alt="Freigegebenes Profilbild"></div><div class="account-admin-main"><strong>${esc(x.alias||"Ohne Alias")}</strong><span>${esc(name)}</span><small>${esc(x.email||"–")} · Geburtsdatum ${dob}</small></div></div><div class="account-admin-side"><span class="team-status ${role==="master"?"team-status-confirmed":role==="orga"?"team-status-submitted":""}">${accountRoleLabel(role)}</span><small>${x.account_locked?"KONTO GESPERRT":"Konto aktiv"}</small>${action}</div></div>`;
+    return `<div class="account-admin-card"><div class="bkl-admin-photo-header"><button type="button" class="profile-avatar bkl-photo-avatar bkl-admin-avatar" data-bkl-master-photo-id="${esc(x.id)}" disabled aria-label="Profilbild vergrößern"><span aria-hidden="true">👤</span><img hidden alt=""></button><div class="account-admin-main"><strong>${esc(x.alias||"Ohne Alias")}</strong><span>${esc(name)}</span><small>${esc(x.email||"–")} · Geburtsdatum ${dob}</small></div></div><div class="account-admin-side"><span class="team-status ${role==="master"?"team-status-confirmed":role==="orga"?"team-status-submitted":""}">${accountRoleLabel(role)}</span><small>${x.account_locked?"KONTO GESPERRT":"Konto aktiv"}</small>${action}</div></div>`;
   }).join("");
   list.querySelectorAll("[data-grant-orga]").forEach(b=>b.onclick=()=>confirmRoleGrant(b.dataset.grantOrga,"orga"));
   list.querySelectorAll("[data-grant-master]").forEach(b=>b.onclick=()=>confirmRoleGrant(b.dataset.grantMaster,"master"));
@@ -4665,13 +4665,32 @@ modal.addEventListener("close",()=>window.bklTeamPhoto?.clear(true));
 
 // Only explicitly released photos can be requested by the existing Master account view.
 ;(()=>{
- let epoch=0;
+ let epoch=0,zoomEpoch=0;
+ const dialog=$("bklMasterPhotoDialog"),large=$("bklMasterPhotoLarge"),title=$("bklMasterPhotoTitle"),status=$("bklMasterPhotoDialogStatus");
+ function eraseZoom(){++zoomEpoch;large.hidden=true;large.removeAttribute("src");status.textContent="";title.textContent="PROFILBILD";}
+ function closeZoom(){eraseZoom();if(dialog.open)dialog.close();}
+ dialog?.addEventListener("close",()=>{if(!dialog.open)eraseZoom();});
+ dialog?.addEventListener("click",e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeZoom();}});
+ $("bklMasterPhotoClose")?.addEventListener("click",closeZoom);
+ async function openZoom(el,still){
+  if(!still()||el.disabled||!el.isConnected||!dialog||dialog.open)return;
+  const target=el.dataset.bklMasterPhotoId,version=++zoomEpoch;
+  title.textContent=el.closest(".bkl-admin-photo-header")?.querySelector(".account-admin-main strong")?.textContent||"PROFILBILD";
+  status.textContent="Profilbild wird geladen …";dialog.showModal();
+  try{
+   const {data,error}=await window.bklSupabase.rpc("bkl_master_profile_photos",{p_ids:[target]});
+   if(!still()||version!==zoomEpoch||!dialog.open||!el.isConnected){if(version===zoomEpoch)closeZoom();return;}
+   const row=Array.isArray(data)&&data.find(r=>r.profile_id===target&&valid(r.jpeg_base64));
+   if(error||!row){status.textContent="Profilbild ist nicht mehr verfügbar.";return;}
+   large.src="data:image/jpeg;base64,"+row.jpeg_base64;large.hidden=false;status.textContent="";
+  }catch(_){if(still()&&version===zoomEpoch&&dialog.open)status.textContent="Profilbild konnte nicht geladen werden.";}
+ }
  const valid=x=>typeof x==="string"&&x.length<=196608&&x.length%4===0&&x.startsWith("/9j/")&&/^[A-Za-z0-9+/]+={0,2}$/.test(x);
  function clear(){
-  ++epoch;
+  ++epoch;closeZoom();
   document.querySelectorAll("[data-bkl-master-photo-id]").forEach(el=>{
    const img=el.querySelector("img"),icon=el.querySelector("span");
-   if(img){img.hidden=true;img.removeAttribute("src");}if(icon)icon.hidden=false;
+   if(img){img.hidden=true;img.removeAttribute("src");}if(icon)icon.hidden=false;el.disabled=true;el.onclick=null;
   });
  }
  async function load(list){
@@ -4692,7 +4711,7 @@ modal.addEventListener("close",()=>window.bklTeamPhoto?.clear(true));
      if(!batch.includes(row.profile_id)||!valid(row.jpeg_base64))continue;
      const el=map.get(row.profile_id);if(!el?.isConnected)continue;
      const img=el.querySelector("img"),icon=el.querySelector("span");
-     img.src="data:image/jpeg;base64,"+row.jpeg_base64;img.hidden=false;icon.hidden=true;
+     img.src="data:image/jpeg;base64,"+row.jpeg_base64;img.hidden=false;icon.hidden=true;el.disabled=false;el.onclick=()=>void openZoom(el,still);
     }
    }catch(_){return;}
   }

@@ -22,6 +22,12 @@
 .bkl-team-photo-panel .full-btn{margin-top:0}
 .bkl-team-photo-panel .payment-meta{font-size:13px!important;color:#b9b9b9!important;line-height:1.45}
 .bkl-admin-photo-header{display:flex;gap:12px;align-items:center;min-width:0}.bkl-admin-photo-header .account-admin-main{min-width:0;overflow-wrap:anywhere}.bkl-admin-avatar{width:52px;height:52px;font-size:23px;border-color:#393939}
+.bkl-admin-avatar:not(:disabled){cursor:zoom-in;border-color:#e5a331}.bkl-admin-avatar:disabled{opacity:1;cursor:default}
+#bklMasterPhotoDialog{margin:auto;max-height:calc(100dvh - 24px);width:min(94vw,440px);padding:16px;border:1px solid #e5a331;box-sizing:border-box;text-align:center;overflow:auto}
+#bklMasterPhotoDialog img{width:100%;max-width:384px;max-height:70vh;object-fit:contain;display:block;margin:12px auto;border-radius:4px}
+#bklMasterPhotoDialog [hidden]{display:none!important}
+#bklMasterPhotoTitle{font-size:clamp(16px,5vw,24px);margin:8px 0;overflow-wrap:anywhere}
+#bklMasterPhotoClose{margin:12px 0 0;min-height:44px;width:100%}
 </style>
 </head>
 <body>
@@ -798,6 +804,12 @@
     </form>
   </dialog>
 
+  <dialog id="bklMasterPhotoDialog" aria-labelledby="bklMasterPhotoTitle">
+    <h2 id="bklMasterPhotoTitle">PROFILBILD</h2>
+    <p id="bklMasterPhotoDialogStatus" role="status" aria-live="polite"></p>
+    <img id="bklMasterPhotoLarge" alt="Profilbild in voller gespeicherter Größe" hidden>
+    <button id="bklMasterPhotoClose" class="btn btn-orange full-btn" type="button">SCHLIESSEN</button>
+  </dialog>
   <dialog id="modal">
     <div class="modal-inner">
       <button id="modalClose" class="modal-close" aria-label="Schließen">×</button>
@@ -814,7 +826,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./assets/bkl-qr-core.js"></script>
 <script src="./supabase-config.js"></script>
-<script src="app.js?v=1.0-profile-photo-transition-1"></script>
+<script src="app.js?v=1.0-profile-photo-zoom-1"></script>
 <script src="registration-status.js?v=1.0"></script>
 <script src="race-v0987.js?v=1.0"></script>
 <script src="sponsors-v0989.js?v=1.0"></script>
