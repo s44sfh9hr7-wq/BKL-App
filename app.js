@@ -4556,7 +4556,8 @@ async function bklSubmitWithTeamSize({team,event,scope,read,perform,returnToTest
       try{
         const docs=await bklLegalList();
         const privacy=docs.find(x=>x.document_type==="privacy");
-        visible=!!privacy?.storage_path&&Number(privacy.version)>=2&&/^BKL-Datenschutz-V1\.1(?: ?\(\d+\))?\.pdf$/i.test(privacy.original_filename||"");
+        const verifiedPrivacyRevision=privacy?.storage_path==="privacy/6ad6b068-7281-4f36-a5ab-d5196c91fd14.pdf"&&Number(privacy.version)===2;
+        visible=!!privacy?.storage_path&&Number(privacy.version)>=2&&(verifiedPrivacyRevision||/^BKL-Datenschutz-V1\.1(?: ?\(\d+\))?\.pdf$/i.test(privacy.original_filename||""));
       }catch(_){}
       if(!current(id,version))return;
       const {data,error}=await table().upsert({profile_id:id,jpeg_base64:photo,master_visible:visible},{onConflict:"profile_id"}).select("profile_id,master_visible").single();
