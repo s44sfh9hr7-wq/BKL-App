@@ -1,6 +1,6 @@
-const CACHE = "bkl-v1.0-profile-photo-zoom-1";
+const CACHE = "bkl-v1.0-password-recovery-1";
 const ASSETS = [
-  "./","./index.html","./styles.css","./manifest.webmanifest","./app.js?v=1.0-profile-photo-zoom-1","./registration-status.js?v=1.0","./race-v0987.js?v=1.0","./sponsors-v0989.js?v=1.0","./results-v0990.js?v=1.0","./news-v0991.js?v=1.0","./archive-v09934f.js?v=1.0","./own-account-delete.js?v=1.0","./supabase-config.js",
+  "./","./index.html","./styles.css","./manifest.webmanifest","./app.js?v=1.0-password-recovery-1","./registration-status.js?v=1.0","./race-v0987.js?v=1.0","./sponsors-v0989.js?v=1.0","./results-v0990.js?v=1.0","./news-v0991.js?v=1.0","./archive-v09934f.js?v=1.0","./own-account-delete.js?v=1.0","./supabase-config.js?v=1.0-password-recovery-1",
   "./assets/bkl-banner.jpeg","./assets/bkl-news-banner.jpeg","./assets/bkl-logo.png","./assets/youtube-kvUARHZ64sc.jpg",
   "./assets/apple-touch-icon.png","./assets/icon-192.png","./assets/icon-512.png",
   "./assets/bkl-streckenkarte-oeffentlich.jpg","./assets/bkl-qr-core.js","./assets/bkl-live-karte.jpg",

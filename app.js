@@ -116,6 +116,7 @@ const modal = $("modal");
 let bklApprovedMapKey="";
 
 function showPage(page){
+  if(window.bklPasswordRecovery?.pending())page="password-recovery";
   if(page!=="team")window.bklTeamPhoto?.clear(false);
   if(page!=="admin")window.bklMasterPhotos?.clear();
   if(page!=="current-event"&&bklApprovedMapKey){bklApprovedMapKey="";bklRenderStartMap(publicEvent());}
@@ -1240,9 +1241,11 @@ if(sendRecoveryBtn) sendRecoveryBtn.addEventListener("click",async()=>{
   const email=$("recoveryEmail")?.value.trim()||"";
   if(!email){showModal("E-Mail fehlt","Bitte gib die E-Mail-Adresse deines BKL-Kontos ein.",[{label:"OK"}]);return;}
   sendRecoveryBtn.disabled=true;
-  const redirectTo=`${window.location.origin}${window.location.pathname}`;
-  const {error}=await window.bklSupabase.auth.resetPasswordForEmail(email,{redirectTo});
-  sendRecoveryBtn.disabled=false;
+  const redirectTo=signupConfirmationRedirect;
+  let error;
+  try{({error}=await window.bklSupabase.auth.resetPasswordForEmail(email,{redirectTo}));}
+  catch{error={message:"Die Verbindung ist fehlgeschlagen. Bitte versuche es erneut."};}
+  finally{sendRecoveryBtn.disabled=false;}
   if(error){showModal("Reset nicht möglich",error.message,[{label:"OK"}]);return;}
   showModal("E-Mail versendet","Wenn zu dieser Adresse ein BKL-Konto besteht, wurde ein Link zum Zurücksetzen des Passworts versendet.",[{label:"OK"}]);
 });
@@ -1251,10 +1254,33 @@ if(saveRecoveryPasswordBtn) saveRecoveryPasswordBtn.addEventListener("click",asy
   const a=$("newRecoveryPassword")?.value||"", b=$("repeatRecoveryPassword")?.value||"";
   if(a.length<8){showModal("Passwort zu kurz","Das neue Passwort muss mindestens 8 Zeichen lang sein.",[{label:"OK"}]);return;}
   if(a!==b){showModal("Passwörter stimmen nicht überein","Bitte gib in beiden Feldern dasselbe neue Passwort ein.",[{label:"OK"}]);return;}
-  saveRecoveryPasswordBtn.disabled=true; const {error}=await window.bklSupabase.auth.updateUser({password:a}); saveRecoveryPasswordBtn.disabled=false;
+  saveRecoveryPasswordBtn.disabled=true;
+  let error;
+  try{
+    const {data:{session},error:sessionError}=await window.bklSupabase.auth.getSession();
+    if(sessionError||!window.bklPasswordRecovery?.matches(session)){
+      window.bklPasswordRecovery?.clear();
+      showModal("Reset-Link ungültig","Bitte fordere einen neuen Passwort-Link an und öffne diesen aus deinem Posteingang.",[{label:"NEUEN LINK ANFORDERN",action:()=>{modal.close();showPage("forgot-password");}}]);
+      return;
+    }
+    ({error}=await window.bklSupabase.auth.updateUser({password:a}));
+    if(!error)window.bklPasswordRecovery.clear();
+  }catch{error={message:"Die Verbindung ist fehlgeschlagen. Bitte versuche es erneut."};}
+  finally{saveRecoveryPasswordBtn.disabled=false;}
   if(error){showModal("Passwort nicht geändert",error.message,[{label:"OK"}]);return;}
   $("newRecoveryPassword").value=""; $("repeatRecoveryPassword").value="";
   showModal("Passwort geändert","Dein neues Passwort wurde gespeichert. Dein bestehendes Konto und deine Berechtigungen bleiben erhalten.",[{label:"ZUM KONTO",action:()=>{modal.close();showPage("account");}}]);
+});
+
+$("cancelRecoveryPasswordBtn")?.addEventListener("click",async()=>{
+  if(!window.bklSupabase)return;
+  try{
+    const {error}=await window.bklSupabase.auth.signOut();
+    if(error){showModal("Abbruch fehlgeschlagen","Bitte versuche es erneut.",[{label:"OK"}]);return;}
+    window.bklPasswordRecovery?.clear();
+    $("newRecoveryPassword").value="";$("repeatRecoveryPassword").value="";
+    await syncAuthState();showPage("account");
+  }catch{showModal("Abbruch fehlgeschlagen","Bitte versuche es erneut.",[{label:"OK"}]);}
 });
 
 const logoutBtn=$("realLogoutBtn");
@@ -3239,19 +3265,41 @@ window.addEventListener("load", async()=>{
   await syncAuthState();
   await ensureProfileAfterLogin();
   await syncAuthState();
-  window.bklSupabase.auth.onAuthStateChange(async(event,session)=>{
+  window.bklSupabase.auth.onAuthStateChange((event,session)=>{
+    if(event==="INITIAL_SESSION")return;
+    if(event==="PASSWORD_RECOVERY"){
+      // A verified recovery event is handled after the account state is checked.
+      setTimeout(()=>void bklOpenVerifiedRecovery(),0);
+      return;
+    }
+    setTimeout(async()=>{
     if(currentAuthUser?.id!==session?.user?.id){clearPrivilegedEventMemory();demoRole="user";window.bklRegularConsent?.invalidate();}
     const previouslyOrganizer=isOrganizerRole();
     currentAuthUser=session?.user||null; demoLoggedIn=!!currentAuthUser;
     window.bklProfilePhoto?.sessionChanged();
     renderBklTeamNotices();
     window.bklMyRegistration?.sessionChanged();
-    if(event==="PASSWORD_RECOVERY"){showPage("password-recovery");return;}
     if(demoLoggedIn){await loadOwnProfile();if(previouslyOrganizer&&!isOrganizerRole())clearPrivilegedEventMemory();await ensureProfileAfterLogin();}
     else if(previouslyOrganizer)clearPrivilegedEventMemory();
     await syncAuthState();
+    },0);
   });
+  // The initial notification may have been emitted before this script loaded.
+  await bklOpenVerifiedRecovery();
 });
+async function bklOpenVerifiedRecovery(){
+  const {data:{session}}=await window.bklSupabase.auth.getSession();
+  if(!window.bklPasswordRecovery?.matches(session)){
+    if(window.bklPasswordRecovery?.pending())window.bklPasswordRecovery.clear();
+    return;
+  }
+  if(currentAuthUser?.id!==session.user.id)await syncAuthState();
+  const {data:{session:current}}=await window.bklSupabase.auth.getSession();
+  if(window.bklPasswordRecovery?.matches(current)&&currentAuthUser?.id===current?.user?.id&&!currentProfile?.account_locked){
+    if(modal?.open)modal.close();
+    showPage("password-recovery");
+  }
+}
 
 
 document.addEventListener("click",(e)=>{

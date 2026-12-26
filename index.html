@@ -28,6 +28,10 @@
 #bklMasterPhotoDialog [hidden]{display:none!important}
 #bklMasterPhotoTitle{font-size:clamp(16px,5vw,24px);margin:8px 0;overflow-wrap:anywhere}
 #bklMasterPhotoClose{margin:12px 0 0;min-height:44px;width:100%}
+/* A verified recovery session stays in the password form until changed or signed out. */
+html.bkl-recovery-pending .page:not(#passwordRecoveryPage){display:none!important}
+html.bkl-recovery-pending #passwordRecoveryPage{display:block!important}
+html.bkl-recovery-pending .bottom-nav,html.bkl-recovery-pending #menuBtn,html.bkl-recovery-pending .drawer,html.bkl-recovery-pending #scrim,html.bkl-recovery-pending .brand-mini,html.bkl-recovery-pending #globalRoleBadge{display:none!important}
 </style>
 </head>
 <body>
@@ -359,8 +363,8 @@
 <section class="account-container"><div class="account-panel"><label class="field-label">E-MAIL-ADRESSE</label><input id="recoveryEmail" class="text-field" type="email" autocomplete="email" placeholder="name@beispiel.de"><button id="sendRecoveryBtn" class="btn btn-orange full-btn">RESET-LINK SENDEN</button><button class="btn btn-outline full-btn" data-page="account">ZURÜCK ZUR ANMELDUNG</button></div></section>
 </main>
 <main id="passwordRecoveryPage" class="page">
-<section class="page-hero compact"><span class="eyebrow">BKL-KONTO</span><h1>NEUES PASSWORT</h1><p>Lege jetzt ein neues Passwort für dein bestehendes BKL-Konto fest.</p></section>
-<section class="account-container"><div class="account-panel"><label class="field-label">NEUES PASSWORT</label><div class="password-field-wrap"><input id="newRecoveryPassword" class="text-field" type="password" autocomplete="new-password"><button type="button" class="password-toggle" data-password-target="newRecoveryPassword">👁</button></div><label class="field-label">PASSWORT WIEDERHOLEN</label><div class="password-field-wrap"><input id="repeatRecoveryPassword" class="text-field" type="password" autocomplete="new-password"><button type="button" class="password-toggle" data-password-target="repeatRecoveryPassword">👁</button></div><button id="saveRecoveryPasswordBtn" class="btn btn-orange full-btn">NEUES PASSWORT SPEICHERN</button></div></section>
+<section class="page-hero compact"><span class="eyebrow">BKL-KONTO</span><h1>NEUES PASSWORT</h1><p>Lege jetzt ein neues Passwort fest. Erst danach kannst du dein BKL-Konto wieder normal nutzen.</p></section>
+<section class="account-container"><div class="account-panel"><label class="field-label">NEUES PASSWORT</label><div class="password-field-wrap"><input id="newRecoveryPassword" class="text-field" type="password" autocomplete="new-password"><button type="button" class="password-toggle" data-password-target="newRecoveryPassword">👁</button></div><label class="field-label">PASSWORT WIEDERHOLEN</label><div class="password-field-wrap"><input id="repeatRecoveryPassword" class="text-field" type="password" autocomplete="new-password"><button type="button" class="password-toggle" data-password-target="repeatRecoveryPassword">👁</button></div><button id="saveRecoveryPasswordBtn" class="btn btn-orange full-btn">NEUES PASSWORT SPEICHERN</button><button id="cancelRecoveryPasswordBtn" class="btn btn-outline full-btn" type="button">ABBRECHEN UND ABMELDEN</button></div></section>
 </main>
 <main id="registerPage" class="page">
     <section class="account-page-head">
@@ -825,8 +829,8 @@
   <div id="routeImageModal" class="route-image-modal hidden" role="dialog" aria-modal="true"><button id="routeImageClose" class="route-image-close" aria-label="Schließen">×</button><img src="./assets/bkl-streckenkarte-oeffentlich.jpg" alt="BKL Strecke – 5 Kilometer, Start und Ziel Leggewies, Polch"><div class="route-modal-caption"><b>STRECKE 5 KILOMETER</b><span>START / ZIEL · LEGGEWIES, POLCH</span></div></div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./assets/bkl-qr-core.js"></script>
-<script src="./supabase-config.js"></script>
-<script src="app.js?v=1.0-profile-photo-zoom-1"></script>
+<script src="./supabase-config.js?v=1.0-password-recovery-1"></script>
+<script src="app.js?v=1.0-password-recovery-1"></script>
 <script src="registration-status.js?v=1.0"></script>
 <script src="race-v0987.js?v=1.0"></script>
 <script src="sponsors-v0989.js?v=1.0"></script>
